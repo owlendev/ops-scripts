@@ -799,7 +799,10 @@ cmd_update() {
   if (( behind == 0 && ! force )); then ok "Already up to date ($(app_git "$name" log -1 --format='%h %s'))"; return 0; fi
   if (( behind > 0 )); then
     info "$behind new commit(s) on $branch:"
-    app_git "$name" log --oneline "HEAD..origin/$branch" | head -15 | sed 's/^/       /'
+    # git's own -15, not "| head": head closing the pipe kills git (SIGPIPE), and with
+    # pipefail that silently ended the whole update when there were more than 15.
+    app_git "$name" log --oneline -15 "HEAD..origin/$branch" | sed 's/^/       /'
+    if (( behind > 15 )); then info "       ... and $((behind - 15)) more"; fi
   fi
 
   if (( ! nobackup )); then
