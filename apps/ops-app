@@ -63,6 +63,9 @@ ${B}Run${N}
   ops-app up|down|restart|pull|ps|logs <name>    docker compose in the app's folder
   ops-app list                                   all names, where they go, and if they run
   ops-app unroute <name>                         remove the name (the app keeps running)
+  ops-app remove <name> --yes                    delete an app: backs it up, stops it, removes its
+                                                 containers, data volumes, name and folder.
+                                                 Its files on the data disk are kept (says where)
 
 ${B}Check${N}
   ops-app doctor                                 check the proxy, DNS, and every app
@@ -346,6 +349,36 @@ cmd_route() {
   [[ "${3:-}" == --insecure ]] && insecure=1
   [[ "$up" == https://* && $insecure -eq 0 ]] && info "Tip: if it uses a self-signed certificate (Proxmox does), add --insecure"
   write_route "$name" "$up" "$insecure"
+}
+
+cmd_remove() {
+  local name="${1:-}" yes="${2:-}" d sub
+  [[ -n "$name" ]] || fail "Usage: ops-app remove <name> --yes" "e.g. sudo ops-app remove kavita --yes"
+  valid_name "$name"; need_root remove "$@"; need_docker
+  [[ "$name" == _proxy ]] && fail "_proxy is Caddy itself" "It can't be removed with ops-app"
+  d="$APPS_DIR/$name"
+  [[ -d "$d" || -f "$SITES/$name.caddy" ]] || fail "No app called $name" "See them: ops-app list"
+  if [[ "$yes" != --yes ]]; then
+    info "This deletes $name: its containers, its data volumes, its name https://$(host_of "$name") and $d."
+    info "A backup is made first, and its files on $DATA are kept."
+    fail "Not removed yet" "Run it again with --yes: sudo ops-app remove $name --yes"
+  fi
+  if [[ -d "$d" ]]; then
+    step "Back up first"
+    backup_one "$name" 0 && info "To bring it back later: ops-app restore $name $LAST_BACKUP --yes" ||
+      warn "The backup failed; removing anyway (you asked with --yes)"
+    step "Stop it and delete its containers and data volumes"
+    compose "$d" down --volumes --remove-orphans || warn "docker compose down reported a problem (see above)"
+  fi
+  if [[ -f "$SITES/$name.caddy" ]]; then cmd_unroute "$name"; fi
+  local kept=""
+  if [[ -f "$d/compose.yml" ]]; then
+    kept="$(grep -oE "^\s*- $DATA/[^:]+" "$d/compose.yml" | sed 's/^\s*- //' | sort -u | tr '\n' ' ' || true)"
+  fi
+  rm -rf "$d" "$(meta_file "$name")" "$KEYS/$name" "$KEYS/$name.pub"
+  ok "Removed $name"
+  [[ -n "$kept" ]] && info "Its files are still on the data disk: $kept(delete them yourself if you don't want them: sudo rm -rf <folder>)"
+  return 0
 }
 
 cmd_unroute() {
@@ -1004,6 +1037,7 @@ case "$cmd" in
   adopt)   cmd_adopt "$@" ;;
   route)   cmd_route "$@" ;;
   unroute) cmd_unroute "$@" ;;
+  remove)  cmd_remove "$@" ;;
   list|ls) cmd_list ;;
   up|down|restart|pull|ps|logs) cmd_compose "$cmd" "$@" ;;
   ca)      cmd_ca "$@" ;;
