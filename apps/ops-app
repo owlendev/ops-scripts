@@ -124,6 +124,7 @@ write_route() { # name upstream insecure(0|1) extra_file
   chmod 0644 "$tmp"; mv -f "$tmp" "$f"
   apply_config "$f" "$bak"
   ok "https://$(host_of "$name")  ->  $up"
+  dash_sync
 }
 
 # The compose.proxy.yml overlay: joins SERVICE to the proxy network as NAME.
@@ -185,26 +186,48 @@ warn_published_ports() { # dir
 
 # --- Commands -----------------------------------------------------------------
 
-# --template homepage: a first services.yaml with a tile for every name Caddy knows.
+# --template homepage: the dashboard keeps itself up to date. Every time a name is added
+# or removed (new, deploy, route, unroute), services.yaml is rewritten from the names
+# Caddy knows, followed by your own tiles from my-services.yaml (never touched).
 homepage_config() { # dir name
-  local d="$1" self="$2" f n up icon
+  local d="$1"
   mkdir -p "$d/config"
-  [[ -f "$d/config/services.yaml" ]] && { ok "Keeping your $d/config/services.yaml"; return 0; }
-  {
-    echo "# Tiles on your dashboard. Made by ops-app from the names it knew; edit freely."
-    echo "# Icons: names from https://github.com/homarr-labs/dashboard-icons (e.g. nextcloud.png) or mdi-<name>."
-    echo "- Apps:"
-    shopt -s nullglob
-    for f in "$SITES"/*.caddy; do
-      n="$(basename "$f" .caddy)"; [[ "$n" == "$self" ]] && continue
-      up="$(route_upstream "$f")"
-      case "$n" in adguard*) icon=adguard-home.png ;; *) icon="$n.png" ;; esac
-      printf '    - %s:\n        href: https://%s\n        description: %s\n        icon: %s\n' \
-        "${n^}" "$(host_of "$n")" "$( [[ -d "$APPS_DIR/$n" ]] && echo "App on this server" || echo "→ $up")" "$icon"
-    done
-    shopt -u nullglob
-  } > "$d/config/services.yaml"
-  ok "Wrote $d/config/services.yaml with a tile for each app"
+  : > "$d/.ops-dashboard"
+  [[ -f "$d/config/my-services.yaml" ]] || cat > "$d/config/my-services.yaml" <<'EOF2'
+# Your own tiles: added below the automatic "Apps" group on the dashboard.
+# ops-app never changes this file. Example (remove the # signs):
+#
+# - Links:
+#     - STC router:
+#         href: http://192.168.1.1
+#         icon: mdi-router-wireless
+EOF2
+  dash_sync
+}
+
+dash_sync() {
+  local m d self f n up icon
+  shopt -s nullglob
+  for m in "$APPS_DIR"/*/.ops-dashboard; do
+    d="$(dirname "$m")"; self="$(basename "$d")"
+    mkdir -p "$d/config"
+    {
+      echo "# Written by ops-app every time an app is added or removed: don't edit this file."
+      echo "# Your own tiles go in my-services.yaml next to it; they're added at the end."
+      echo "- Apps:"
+      for f in "$SITES"/*.caddy; do
+        n="$(basename "$f" .caddy)"; [[ "$n" == "$self" ]] && continue
+        up="$(route_upstream "$f")"
+        case "$n" in adguard*) icon=adguard-home.png ;; *) icon="$n.png" ;; esac
+        printf '    - %s:\n        href: https://%s\n        description: %s\n        icon: %s\n' \
+          "${n^}" "$(host_of "$n")" "$( [[ -d "$APPS_DIR/$n" ]] && echo "App on this server" || echo "→ $up")" "$icon"
+      done
+      [[ -f "$d/config/my-services.yaml" ]] && { echo; cat "$d/config/my-services.yaml"; }
+    } > "$d/config/services.yaml.new"
+    mv -f "$d/config/services.yaml.new" "$d/config/services.yaml"
+  done
+  shopt -u nullglob
+  return 0
 }
 
 cmd_new() {
@@ -325,6 +348,7 @@ cmd_unroute() {
   rm -f "$bak"
   caddy_running && docker exec caddy caddy reload --config /etc/caddy/Caddyfile --adapter caddyfile >/dev/null 2>&1
   ok "Removed https://$(host_of "$name") (the app itself, if any, is untouched)"
+  dash_sync
 }
 
 route_upstream() { awk '$1 == "reverse_proxy" { print $2; exit }' "$1"; }

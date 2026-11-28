@@ -675,7 +675,7 @@ sudo ops-app restore kontor <file> --yes   # makes a backup of now first, so it 
 ops-app new nextcloud --template nextcloud
 ops-app up nextcloud                  # https://nextcloud.home.internal (admin password: /srv/apps/nextcloud/.env)
 
-# A dashboard with a tile for every app it knows (edit config/services.yaml to add more)
+# A dashboard that lists every app by itself (your own extra tiles: config/my-services.yaml)
 ops-app new dash --template homepage
 ops-app up dash                       # https://dash.home.internal
 

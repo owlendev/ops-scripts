@@ -1,7 +1,8 @@
 # Homepage dashboard: https://{{HOST}}
 # Made by `ops-app new --template homepage`. Start: ops-app up {{NAME}}
 #
-# Its settings are plain files in ./config (services.yaml = the tiles, settings.yaml =
+# Its settings are plain files in ./config (services.yaml = the tiles, written by ops-app;
+# my-services.yaml = your own tiles; settings.yaml =
 # title and look, widgets.yaml = the top bar). Edit them and reload the page.
 # No Docker socket on purpose: tiles come from services.yaml, not from peeking at containers.
 name: {{NAME}}
