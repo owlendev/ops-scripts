@@ -185,6 +185,28 @@ warn_published_ports() { # dir
 
 # --- Commands -----------------------------------------------------------------
 
+# --template homepage: a first services.yaml with a tile for every name Caddy knows.
+homepage_config() { # dir name
+  local d="$1" self="$2" f n up icon
+  mkdir -p "$d/config"
+  [[ -f "$d/config/services.yaml" ]] && { ok "Keeping your $d/config/services.yaml"; return 0; }
+  {
+    echo "# Tiles on your dashboard. Made by ops-app from the names it knew; edit freely."
+    echo "# Icons: names from https://github.com/homarr-labs/dashboard-icons (e.g. nextcloud.png) or mdi-<name>."
+    echo "- Apps:"
+    shopt -s nullglob
+    for f in "$SITES"/*.caddy; do
+      n="$(basename "$f" .caddy)"; [[ "$n" == "$self" ]] && continue
+      up="$(route_upstream "$f")"
+      case "$n" in adguard*) icon=adguard-home.png ;; *) icon="$n.png" ;; esac
+      printf '    - %s:\n        href: https://%s\n        description: %s\n        icon: %s\n' \
+        "${n^}" "$(host_of "$n")" "$( [[ -d "$APPS_DIR/$n" ]] && echo "App on this server" || echo "→ $up")" "$icon"
+    done
+    shopt -u nullglob
+  } > "$d/config/services.yaml"
+  ok "Wrote $d/config/services.yaml with a tile for each app"
+}
+
 cmd_new() {
   local name="${1:-}" image="" port="" tpl="" t d
   [[ -n "$name" ]] || die "Usage: ops-app new <name> --image IMAGE [--port 80] | --template T"
@@ -206,7 +228,7 @@ cmd_new() {
   need_docker
 
   # template.conf: SERVICE, PORT, NOTE
-  local SERVICE=app PORT=80 NOTE=""
+  local SERVICE=app PORT=80 NOTE="" HOOK=""
   # shellcheck disable=SC1091
   [[ -f "$t/template.conf" ]] && . "$t/template.conf"
   port="${port:-$PORT}"
@@ -226,6 +248,7 @@ cmd_new() {
   done
   [[ -f "$d/.env" ]] && chmod 600 "$d/.env"
   ok "Created $d"
+  [[ -n "${HOOK:-}" ]] && "$HOOK" "$d" "$name"
   write_route "$name" "$name:$port" 0 "$t/site.caddy"
   info "Start it:   ops-app up $name"
   [[ -n "$NOTE" ]] && info "$NOTE"

@@ -601,6 +601,8 @@ Make them in this order:
 
 **When a step fails**, it prints **why** and **How to fix**, and the machine is kept. Fix the cause, then open **New machine → finish <name>** (or run `sudo proxmox/new-machine.sh --resume <id>`). That re-runs the remaining steps, and anything already done is quick. **Machines** lists what exists, how to log in, and anything unfinished.
 
+**Newer ops-scripts for a machine you already made:** on the Proxmox host, `cd /root/ops-scripts && git pull`, then `sudo proxmox/new-machine.sh --refresh <id>`. It copies the new version in and re-runs the machine's setup. The settings file inside the machine (`/opt/ops-scripts/clients/<name>.env`) is kept, so changes you made there (like turning on Tailscale) stay.
+
 **Without the UI**, the same works from the shell:
 
 ```bash
@@ -672,6 +674,10 @@ sudo ops-app restore kontor <file> --yes   # makes a backup of now first, so it 
 # Nextcloud, from a ready-made template (Postgres + Redis + cron, passwords generated)
 ops-app new nextcloud --template nextcloud
 ops-app up nextcloud                  # https://nextcloud.home.internal (admin password: /srv/apps/nextcloud/.env)
+
+# A dashboard with a tile for every app it knows (edit config/services.yaml to add more)
+ops-app new dash --template homepage
+ops-app up dash                       # https://dash.home.internal
 
 # Any image
 ops-app new uptime --image louislam/uptime-kuma:1 --port 3001

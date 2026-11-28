@@ -1,0 +1,28 @@
+# Homepage dashboard: https://{{HOST}}
+# Made by `ops-app new --template homepage`. Start: ops-app up {{NAME}}
+#
+# Its settings are plain files in ./config (services.yaml = the tiles, settings.yaml =
+# title and look, widgets.yaml = the top bar). Edit them and reload the page.
+# No Docker socket on purpose: tiles come from services.yaml, not from peeking at containers.
+name: {{NAME}}
+
+services:
+  app:
+    image: ghcr.io/gethomepage/homepage:latest
+    restart: unless-stopped
+    environment:
+      HOMEPAGE_ALLOWED_HOSTS: {{HOST}}   # Homepage only answers under names it knows
+    volumes:
+      - ./config:/app/config
+    security_opt: ["no-new-privileges:true"]
+    networks:
+      default: {}
+      proxy:
+        aliases: [{{NAME}}]
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "3" }
+
+networks:
+  proxy:
+    external: true

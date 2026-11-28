@@ -6,6 +6,9 @@
 #   sudo proxmox/new-machine.sh --recipe dns --name dns --ip 192.168.1.2/24 \
 #        --user omar --ssh-key "ssh-ed25519 AAAA... me@laptop"
 #   sudo proxmox/new-machine.sh --resume 101     # finish one that stopped halfway
+#   sudo proxmox/new-machine.sh --refresh 101    # after git pull here: give it the new
+#                                                # ops-scripts and re-run its setup
+#                                                # (keeps its clients/<name>.env)
 #   sudo proxmox/new-machine.sh --list           # machines made by ops-scripts
 #   sudo proxmox/new-machine.sh --info           # facts the UI needs (JSON)
 #
@@ -158,7 +161,7 @@ while [[ $# -gt 0 ]]; do
     --memory)  MEMORY="${2:-}"; shift 2 ;;
     --disk)    DISK="${2:-}"; shift 2 ;;
     --set)     SETS+=("${2:-}"); shift 2 ;;
-    --resume)  RESUME="${2:-}"; MODE=resume; shift 2 ;;
+    --resume|--refresh) RESUME="${2:-}"; MODE=resume; shift 2 ;;
     --list)    MODE=list; shift ;;
     --info)    MODE=info; shift ;;
     -h|--help) usage; exit 0 ;;
@@ -436,10 +439,16 @@ guest_put "$tgz" /root/ops-scripts.tgz || { rm -f "$tgz"; fail "Couldn't copy op
 rm -f "$tgz"
 guest_put "$CONF" /root/ops-machine.env || fail "Couldn't copy the machine's settings in" "Check the machine is running"
 nq="$(printf '%q' "$NAME")"
-guest_sh "set -e; rm -rf /opt/ops-scripts; mkdir -p /opt/ops-scripts/clients
+# The machine's own settings (clients/) are kept: after it's made, that file inside it is
+# the one you edit (e.g. to turn on Tailscale), so a refresh must never overwrite it.
+guest_sh "set -e; keep=/root/.ops-clients-keep; rm -rf \$keep
+  [ -d /opt/ops-scripts/clients ] && cp -a /opt/ops-scripts/clients \$keep
+  rm -rf /opt/ops-scripts; mkdir -p /opt/ops-scripts/clients
   tar -xzf /root/ops-scripts.tgz -C /opt/ops-scripts; rm -f /root/ops-scripts.tgz
-  grep -v '^PVE_' /root/ops-machine.env > /opt/ops-scripts/clients/$nq.env; rm -f /root/ops-machine.env
-  chmod 600 /opt/ops-scripts/clients/$nq.env" || fail "Unpacking ops-scripts inside failed" "Check free disk space inside: df -h /"
+  if [ -d \$keep ]; then cp -a \$keep/. /opt/ops-scripts/clients/; rm -rf \$keep; fi
+  [ -f /opt/ops-scripts/clients/$nq.env ] || grep -v '^PVE_' /root/ops-machine.env > /opt/ops-scripts/clients/$nq.env
+  rm -f /root/ops-machine.env; chmod 600 /opt/ops-scripts/clients/$nq.env" || fail "Unpacking ops-scripts inside failed" "Check free disk space inside: df -h /"
+[[ "$MODE" == resume ]] && why "Kept its own settings file inside (clients/$NAME.env), including anything you changed there."
 ok "ops-scripts is in /opt/ops-scripts"
 
 # =========================================================================================
