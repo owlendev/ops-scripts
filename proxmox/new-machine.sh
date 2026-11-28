@@ -75,9 +75,12 @@ mget() { # file key -> value (the file is ours, so sourcing it in a subshell is 
 has_feature() { [[ "$(mget "$1" "ENABLE_$2")" =~ ^(yes|y|true|1|on)$ ]]; }
 
 # --- Running things inside the machine ---------------------------------------------
+# One shared SSH connection for all the steps: the machine's firewall rate-limits new
+# SSH connections (ufw limit: 6 in 30s), which a refresh of a finished machine would hit.
 ssh_opts() {
   echo -i "$HOSTKEY" -o IdentitiesOnly=yes -o BatchMode=yes -o ConnectTimeout=5 \
-    -o StrictHostKeyChecking=accept-new -o UserKnownHostsFile="$STATE/$ID.known_hosts" -o LogLevel=ERROR
+    -o StrictHostKeyChecking=accept-new -o UserKnownHostsFile="$STATE/$ID.known_hosts" -o LogLevel=ERROR \
+    -o ControlMaster=auto -o ControlPath=/run/ops-ssh-%C -o ControlPersist=120
 }
 # guest_sh SCRIPT: run a bash script as root inside the machine, output streamed.
 guest_sh() {
