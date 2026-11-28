@@ -599,16 +599,16 @@ Make them in this order:
 3. On each device: open `http://ca.home.internal` and install the certificate (or run `ops-app ca` on the VM for the steps).
 4. On the VM: `ops-app doctor` checks Caddy, DNS, and every app.
 
-**When a step fails**, it prints **why** and **How to fix**, and the machine is kept. Fix the cause, then open **New machine → finish <name>** (or run `sudo proxmox/new-machine.sh --resume <id>`). That re-runs the remaining steps, and anything already done is quick. **Machines** lists what exists, how to log in, and anything unfinished.
+**When a step fails**, it prints **why** and **How to fix**, and the machine is kept. Fix the cause, then open **New machine → finish <name>** (or run `proxmox/new-machine.sh --resume <id>`). That re-runs the remaining steps, and anything already done is quick. **Machines** lists what exists, how to log in, and anything unfinished.
 
-**Newer ops-scripts for a machine you already made:** on the Proxmox host, `cd /root/ops-scripts && git pull`, then `sudo proxmox/new-machine.sh --refresh <id>`. It copies the new version in and re-runs the machine's setup. The settings file inside the machine (`/opt/ops-scripts/clients/<name>.env`) is kept, so changes you made there (like turning on Tailscale) stay.
+**Newer ops-scripts for a machine you already made:** on the Proxmox host, `cd /root/ops-scripts && git pull`, then `proxmox/new-machine.sh --refresh <id>`. It copies the new version in and re-runs the machine's setup. The settings file inside the machine (`/opt/ops-scripts/clients/<name>.env`) is kept, so changes you made there (like turning on Tailscale) stay.
 
 **Without the UI**, the same works from the shell:
 
 ```bash
-sudo proxmox/new-machine.sh --recipe dns --name dns --ip 192.168.1.2/24 \
+proxmox/new-machine.sh --recipe dns --name dns --ip 192.168.1.2/24 \
      --user omar --ssh-key "$(cat ~/.ssh/id_ed25519.pub)"
-sudo proxmox/new-machine.sh --list
+proxmox/new-machine.sh --list
 ```
 
 ### Recipes: more machines later

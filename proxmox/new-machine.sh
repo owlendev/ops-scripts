@@ -3,14 +3,14 @@
 # it up inside with ops-scripts. The ops UI ("New machine") runs this; it also works
 # on its own:
 #
-#   sudo proxmox/new-machine.sh --recipe dns --name dns --ip 192.168.1.2/24 \
+#   proxmox/new-machine.sh --recipe dns --name dns --ip 192.168.1.2/24 \
 #        --user omar --ssh-key "ssh-ed25519 AAAA... me@laptop"
-#   sudo proxmox/new-machine.sh --resume 101     # finish one that stopped halfway
-#   sudo proxmox/new-machine.sh --refresh 101    # after git pull here: give it the new
+#   proxmox/new-machine.sh --resume 101     # finish one that stopped halfway
+#   proxmox/new-machine.sh --refresh 101    # after git pull here: give it the new
 #                                                # ops-scripts and re-run its setup
 #                                                # (keeps its clients/<name>.env)
-#   sudo proxmox/new-machine.sh --list           # machines made by ops-scripts
-#   sudo proxmox/new-machine.sh --info           # facts the UI needs (JSON)
+#   proxmox/new-machine.sh --list           # machines made by ops-scripts
+#   proxmox/new-machine.sh --info           # facts the UI needs (JSON)
 #
 # State: /etc/ops-scripts/machines/<id>.env on this host holds each machine's
 # settings (no secrets); inside the machine it's /opt/ops-scripts/clients/<name>.env.
@@ -43,7 +43,7 @@ fail() { # what fix
   printf '%s     How to fix:%s %s\n' "$C_YELLOW" "$C_RESET" "$2" >&2
   if (( CREATED )); then
     printf '     The %s (ID %s) exists but isn'"'"'t finished. After fixing, finish it with:\n' "$(kind_word)" "$ID" >&2
-    printf '       in ops: New machine → Finish a machine that stopped, or: sudo %s --resume %s\n' "$0" "$ID" >&2
+    printf '       in ops: New machine → Finish a machine that stopped, or: %s --resume %s\n' "$0" "$ID" >&2
     printf '     Or delete it and start over: %s\n' "$([[ $KIND == lxc ]] && echo "pct stop $ID; pct destroy $ID" || echo "qm stop $ID; qm destroy $ID")" >&2
   fi
   exit 1
@@ -54,7 +54,7 @@ kind_word() { [[ "${KIND:-}" == vm ]] && echo VM || echo container; }
 
 # --- Proxmox helpers -----------------------------------------------------------------
 need_pve() {
-  [[ "$(id -u)" -eq 0 ]] || fail "This must run as root on the Proxmox host" "Run it with sudo, in the Proxmox host's shell"
+  [[ "$(id -u)" -eq 0 ]] || fail "This must run as root on the Proxmox host" "Run it as root in the Proxmox host's shell (Proxmox has no sudo: you are root there)"
   command -v pct >/dev/null && command -v qm >/dev/null && command -v pvesh >/dev/null ||
     fail "This isn't a Proxmox VE host (pct/qm/pvesh not found)" "Run this on the Proxmox host itself (Proxmox web UI → your node → Shell, or ssh root@<proxmox>)"
   if ! command -v jq >/dev/null; then
@@ -139,9 +139,9 @@ cmd_list() {
     printf '%-6s %-12s %-4s %-8s %-16s %-10s %s\n' "$id" "$(mget "$f" PVE_NAME)" "$kind" "$(mget "$f" PVE_RECIPE)" \
       "${ip%/*}" "$state" "ssh $user@${ip%/*}$([[ $kind == lxc ]] && echo "   or: pct enter $id")"
     if [[ "$state" == deleted ]]; then why "(gone from Proxmox; forget it with: rm $f)"; fi
-    if [[ "$state" == *unfinished* ]]; then why "(stopped halfway; finish it: sudo $0 --resume $id)"; fi
+    if [[ "$state" == *unfinished* ]]; then why "(stopped halfway; finish it: $0 --resume $id)"; fi
   done
-  (( any )) || echo "No machines made by ops-scripts yet. Make one: ops → New machine, or: sudo $0 --help"
+  (( any )) || echo "No machines made by ops-scripts yet. Make one: ops → New machine, or: $0 --help"
 }
 
 # --- Arguments ---------------------------------------------------------------------------
@@ -185,7 +185,7 @@ step "Check the plan"
 if [[ "$MODE" == resume ]]; then
   ID="$RESUME"
   CONF="$STATE/$ID.env"
-  [[ -f "$CONF" ]] || fail "No settings saved for machine $ID ($CONF)" "Only machines made by ops-scripts can be finished. See them with: sudo $0 --list"
+  [[ -f "$CONF" ]] || fail "No settings saved for machine $ID ($CONF)" "Only machines made by ops-scripts can be finished. See them with: $0 --list"
   RECIPE="$(mget "$CONF" PVE_RECIPE)"; NAME="$(mget "$CONF" PVE_NAME)"; KIND="$(mget "$CONF" PVE_KIND)"
   IP="$(mget "$CONF" PVE_IP)"; ADMIN="$(mget "$CONF" ADMIN_USER)"; SSHKEY="$(mget "$CONF" PVE_SSHKEY)"
   guest_exists "$ID" || fail "Machine $ID doesn't exist in Proxmox any more" "Make it again (ops → New machine), and forget the old one: rm $CONF"
@@ -393,7 +393,7 @@ else
   done
   (( up )) || fail "The VM didn't become reachable over SSH at ${IP%/*} within ~5 minutes" "Open Proxmox → $ID → Console to see where boot stopped. Common causes: wrong gateway, or the address is used elsewhere."
   guest_sh 'cloud-init status --wait >/dev/null 2>&1 || true; getent hosts deb.debian.org >/dev/null' ||
-    fail "The VM can't reach the internet" "Check its gateway and DNS (Proxmox → $ID → Cloud-Init), then: sudo $0 --resume $ID"
+    fail "The VM can't reach the internet" "Check its gateway and DNS (Proxmox → $ID → Cloud-Init), then: $0 --resume $ID"
 fi
 ok "It's up at ${IP%/*} and online"
 
