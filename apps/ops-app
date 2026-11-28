@@ -17,6 +17,7 @@ KEYS="$APPS_DIR/.keys"      # deploy keys for private Git repos (root only)
 META="$APPS_DIR/.meta"      # per-app facts: where its code comes from, last good commit
 BACKUPS="${APPS_BACKUP_DIR:-/srv/backups}"
 KEEP="${APPS_BACKUP_KEEP:-7}"
+DATA="${APPS_DATA_DIR:-/srv/data}"   # big files (media, photos): templates mount folders from here
 
 if [[ -t 1 ]]; then R=$'\033[31m' G=$'\033[32m' Y=$'\033[33m' B=$'\033[1m' D=$'\033[2m' N=$'\033[0m'
 else R='' G='' Y='' B='' D='' N=''; fi
@@ -251,7 +252,7 @@ cmd_new() {
   need_docker
 
   # template.conf: SERVICE, PORT, NOTE
-  local SERVICE=app PORT=80 NOTE="" HOOK=""
+  local SERVICE=app PORT=80 NOTE="" HOOK="" DIRS="" DIR_OWNER="" DIR_MODE=""
   # shellcheck disable=SC1091
   [[ -f "$t/template.conf" ]] && . "$t/template.conf"
   port="${port:-$PORT}"
@@ -263,7 +264,7 @@ cmd_new() {
     [[ -f "$t/$f" ]] || continue
     local out="$d/$f"; [[ "$f" == env ]] && out="$d/.env"
     sed -e "s|{{NAME}}|$name|g" -e "s|{{HOST}}|$(host_of "$name")|g" -e "s|{{IMAGE}}|$image|g" \
-        -e "s|{{PORT}}|$port|g" -e "s|{{SUBNET}}|$PROXY_SUBNET|g" "$t/$f" > "$out"
+        -e "s|{{PORT}}|$port|g" -e "s|{{SUBNET}}|$PROXY_SUBNET|g" -e "s|{{DATA}}|$DATA|g" "$t/$f" > "$out"
     # Each {{SECRET}} becomes its own random password.
     while grep -q '{{SECRET}}' "$out"; do
       sed -i "0,/{{SECRET}}/s//$(gen_secret)/" "$out"
@@ -271,6 +272,18 @@ cmd_new() {
   done
   [[ -f "$d/.env" ]] && chmod 600 "$d/.env"
   ok "Created $d"
+  # Folders for its big files, on the data disk (template.conf: DIRS, DIR_OWNER, DIR_MODE).
+  if [[ -n "$DIRS" ]]; then
+    mountpoint -q "$DATA" ||
+      warn "$DATA isn't a separate disk, so these files go on the system disk. (A second disk mounted at $DATA keeps big files off it.)"
+    local sub
+    for sub in ${DIRS//\{\{NAME\}\}/$name}; do
+      mkdir -p "$DATA/$sub"
+      [[ -n "$DIR_OWNER" ]] && chown "$DIR_OWNER" "$DATA/$sub"
+      [[ -n "$DIR_MODE" ]] && chmod "$DIR_MODE" "$DATA/$sub"
+    done
+    info "Its files: $(for sub in ${DIRS//\{\{NAME\}\}/$name}; do printf '%s ' "$DATA/$sub"; done)"
+  fi
   [[ -n "${HOOK:-}" ]] && "$HOOK" "$d" "$name"
   write_route "$name" "$name:$port" 0 "$t/site.caddy"
   info "Start it:   ops-app up $name"

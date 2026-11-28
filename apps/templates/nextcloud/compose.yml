@@ -3,6 +3,8 @@
 #
 # Only 'app' joins the proxy network. The database and Redis stay on this app's own
 # private network: Caddy and the other apps can't reach them.
+# Your files: {{DATA}}/nextcloud (the data disk; not in the nightly app backup, so
+# give that disk its own backup). The app and its database stay on the system disk.
 # Updating: bump the 'nextcloud' tag ONE major version at a time (32 -> 33 -> 34), then
 # ops-app pull {{NAME}}. Nextcloud can't skip major versions.
 name: {{NAME}}
@@ -23,6 +25,7 @@ x-nextcloud: &nextcloud
     PHP_MEMORY_LIMIT: 1G
   volumes:
     - nextcloud:/var/www/html
+    - {{DATA}}/nextcloud:/var/www/html/data   # your files: on the data disk
   logging:
     driver: json-file
     options: { max-size: "10m", max-file: "3" }

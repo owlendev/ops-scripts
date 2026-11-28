@@ -1,0 +1,24 @@
+# Kavita (books, comics, manga, PDFs to read): https://{{HOST}}
+# Made by `ops-app new --template kavita`. Start: ops-app up {{NAME}}
+# Your books: {{DATA}}/books on the server = /books in Kavita. Settings: ./config (backed up).
+name: {{NAME}}
+
+services:
+  app:
+    image: jvmilazz0/kavita:latest
+    restart: unless-stopped
+    volumes:
+      - ./config:/kavita/config
+      - {{DATA}}/books:/books
+    security_opt: ["no-new-privileges:true"]
+    networks:
+      default: {}
+      proxy:
+        aliases: [{{NAME}}]
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "3" }
+
+networks:
+  proxy:
+    external: true

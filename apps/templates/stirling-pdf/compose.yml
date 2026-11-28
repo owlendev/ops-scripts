@@ -1,0 +1,26 @@
+# Stirling-PDF (merge, split, compress, convert, OCR, sign): https://{{HOST}}
+# Made by `ops-app new --template stirling-pdf`. Start: ops-app up {{NAME}}
+# Nothing to keep: files are processed and dropped. ./configs holds its settings.
+name: {{NAME}}
+
+services:
+  app:
+    image: stirlingtools/stirling-pdf:latest
+    restart: unless-stopped
+    environment:
+      DOCKER_ENABLE_SECURITY: "false"   # no login of its own: only your network and tailnet reach it
+      LANGS: en_GB
+    volumes:
+      - ./configs:/configs
+    security_opt: ["no-new-privileges:true"]
+    networks:
+      default: {}
+      proxy:
+        aliases: [{{NAME}}]
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "3" }
+
+networks:
+  proxy:
+    external: true

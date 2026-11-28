@@ -675,6 +675,15 @@ sudo ops-app restore kontor <file> --yes   # makes a backup of now first, so it 
 ops-app new nextcloud --template nextcloud
 ops-app up nextcloud                  # https://nextcloud.home.internal (admin password: /srv/apps/nextcloud/.env)
 
+# Media and tools: big files go on the data disk (/srv/data, a second disk if you add one)
+ops-app new jellyfin --template jellyfin          # videos: /srv/data/media/{movies,shows,music}
+ops-app new immich --template immich              # photos: /srv/data/photos (database on the system disk)
+ops-app new pdf --template stirling-pdf           # PDF tools (nothing stored)
+ops-app new kavita --template kavita              # books and comics: /srv/data/books
+ops-app new audiobooks --template audiobookshelf  # /srv/data/audiobooks, /srv/data/podcasts
+# then: ops-app up <name>. Nextcloud's files also go to /srv/data/nextcloud.
+# Media files on /srv/data are NOT in the nightly app backup (too big): give that disk its own.
+
 # A dashboard that lists every app by itself (your own extra tiles: config/my-services.yaml)
 ops-app new dash --template homepage
 ops-app up dash                       # https://dash.home.internal
