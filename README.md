@@ -550,6 +550,8 @@ Safety: the firewall only closes public SSH **while Tailscale is connected**. If
 
 Run Kontor, Nextcloud and anything else on Proxmox, each at its own name with HTTPS, for your network only. Later you can reach them from anywhere through Tailscale. `./ops` on the Proxmox host creates the machines for you from *recipes*, and explains each step as it goes.
 
+**First time?** [docs/homelab-walkthrough.md](docs/homelab-walkthrough.md) is the full story of a real setup (router, AdGuard, Kontor, Tailscale, the second disk, the apps), with every problem we hit and its fix, and a "when something breaks" table.
+
 ```
 Proxmox
 ├── LXC "dns"   192.168.1.2    AdGuard Home: ad blocking + *.home.internal -> 192.168.1.50

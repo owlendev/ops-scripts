@@ -5,17 +5,15 @@ and where to start. When one is done, delete it here (git history keeps the reco
 
 ## Fix first
 
-### 1. Verify the Proxmox flow on a real Proxmox host
-`proxmox/new-machine.sh` was tested against fake `pct`/`qm`/`pvesh` commands, which
-check the logic but not Proxmox itself. On the first real run, watch for:
-- `pct create` options (tags, `--features nesting=1`, the Debian 13 template on your
-  Proxmox version; there is a fallback to Debian 12 on "unsupported debian version");
-- the VM path: `import-from=` of the cloud image, cloud-init user/key/IP, the first
-  boot reaching SSH within ~5 minutes;
-- UFW inside an unprivileged LXC (if it can't run, the firewall module warns and
-  points to the Proxmox firewall; see 4).
-
-Fix what breaks, then make each fix permanent in the script.
+### 1. IPv6 DNS from the router breaks `home.internal`
+The STC router announces its own DNS over IPv6, apart from the DHCP (IPv4) setting.
+Devices then ask it for `*.home.internal`, get "doesn't exist", and every local name
+fails at random. Today's workaround: AdGuard's IPv6 address as the router's IPv6 DNS,
+but that address carries STC's prefix, which can change. Options:
+- give the AdGuard LXC a stable IPv6 the router can announce (a ULA like `fd00::2`, if
+  the router offers ULA), or announce no IPv6 DNS at all if the router allows it;
+- `ops-app doctor` (or a check on the dns machine) warns when a device-facing DNS answer
+  for `ca.home.internal` is missing, and prints AdGuard's current IPv6 address.
 
 ### 2. `./ops` keeps running an old UI after `git pull`
 `ops` only builds or downloads `bin/ops-linux-<arch>` when the file is **missing**.
@@ -27,8 +25,11 @@ from the checkout (`git describe`, or a hash of `tui/`).
 ### 3. Backups: the Proxmox side
 App-level backups now exist (`ops-app backup`, nightly, including Caddy's CA). What's
 still missing:
-- On the Proxmox host: a nightly vzdump job for machines tagged `ops`
-  (`pvesh create /cluster/backup ...`), with retention. That's the off-site/whole-machine layer.
+- On the Proxmox host: the nightly vzdump job onto the `hdd` storage was made by hand in
+  the GUI (walkthrough, step 9). Make it part of the flow (`pvesh create /cluster/backup`).
+- **`/srv/data` has no backup at all** (media, photos, Nextcloud files): it's left out of
+  app backups on purpose (size) and out of vzdump (same drive). It needs its own copy,
+  e.g. restic/rclone to a USB drive or B2, at least for `photos/` and `nextcloud/`.
 - An off-site copy of `/srv/backups` (rclone to S3/R2/B2), encrypted (e.g. `age`).
   Backups contain `.env` secrets and keys like Kontor's `master.key` in the clear.
 - `ops-app backup` stops each app for a few seconds. Apps with a database container could
@@ -60,8 +61,8 @@ shellcheck wasn't available when this work was written. Add a workflow on every 
 - AdGuard answers on port 53, and its rewrites match `ADGUARD_REWRITES`.
 
 ### 7. Update and remove machines from the UI
-- **Update**: machines carry a copy of ops-scripts in `/opt/ops-scripts`. Add
-  "Machines → update" to push the current copy into a machine, then re-run its setup.
+- **Update**: `proxmox/new-machine.sh --refresh <id>` does it from the shell (keeps the
+  machine's `clients/<name>.env`). Add it to the UI as "Machines → update".
 - **Remove**: there's no delete. When a guest is destroyed in Proxmox, its file in
   `/etc/ops-scripts/machines/` stays, and `--list` shows it as "deleted". Add "remove",
   which also drops its AdGuard name.
@@ -103,3 +104,10 @@ or the router as the secondary (but that skips ad blocking and local names).
   major versions. Add `ops-app upgrade nextcloud`, which steps one major version at a time.
 - **No Proxmox mode in `setup.sh`**: the whiptail fallback menu only does single-machine
   setup. `proxmox/new-machine.sh` works from the shell meanwhile.
+- **Jellyfin without QuickSync**: the N100's iGPU isn't passed to the apps VM, so video
+  conversion is CPU-only (slow for 4K). PCI passthrough of the iGPU (or Jellyfin in an LXC
+  with `/dev/dri`) would fix it; the template has the `devices:` lines commented out.
+- **Immich's database image is pinned by hand** in the template; check it against
+  Immich's own compose file when Immich changes it (their release notes say so).
+- **The Proxmox host's own hints**: everything printed on the Proxmox host must work
+  as root without `sudo` (Proxmox doesn't ship it). Keep it that way in new messages.
