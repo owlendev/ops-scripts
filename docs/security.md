@@ -1,0 +1,67 @@
+# Security notes and audit
+
+## Important notes (read once)
+
+### The EC2 security group is the real firewall
+
+AWS drops traffic at the **security group** before it reaches the server. UFW is a second layer. If a port isn't open in the security group, opening it in UFW does nothing. `ec2-launch.sh` sets up the security group to match the defaults. If you change ports, change both.
+
+### Docker bypasses UFW
+
+`docker run -p 8080:80` (or `ports:` in compose) adds iptables rules that skip UFW, so the port is public even if UFW says deny. Do this instead:
+
+- publish on localhost only: `127.0.0.1:8080:80`, and put nginx in front, **or**
+- rely on the security group to block the port.
+
+The audit warns about containers published on `0.0.0.0`.
+
+### Don't lock yourself out
+
+- `ssh-hardening` stops if `ADMIN_USER` has no key in `~/.ssh/authorized_keys`.
+- Restarting sshd doesn't drop your current session. **Always test a new SSH session before closing the old one** after SSH changes.
+- If you're locked out of an EC2 instance, use **EC2 Serial Console** or **SSM Session Manager**, or detach the volume and fix it from another instance.
+
+### Changing the SSH port
+
+Port changes are supported, but they give little real security when you already use keys only and restrict the security group to your IP. If you set `SSH_PORT=2222`:
+
+1. The firewall module allows both the old and new port, so you can't get cut off.
+2. sshd moves to 2222. This works with Ubuntu 24.04 socket activation.
+3. Open 2222 in the security group (`ec2-launch.sh` does this for you), connect with `ssh -p 2222 …`, then remove the old port 22 rules from UFW (`sudo ufw delete limit 22/tcp`) and from the security group.
+
+### HTTPS
+
+Certificates need DNS pointing at the server first. Typical flow:
+
+1. Bootstrap with `ENABLE_NGINX=yes` and `CERTBOT_DOMAINS` empty.
+2. Point the client's DNS A records at the Elastic IP.
+3. Set `CERTBOT_DOMAINS` / `CERTBOT_EMAIL` and run `sudo ./bootstrap.sh -c client.env --only nginx`, or simply `sudo certbot --nginx -d acme.com -d www.acme.com`.
+
+Renewal is automatic (`certbot.timer`).
+
+In your site's `server {}` block, add `include snippets/security-headers.conf;`.
+
+
+## Audit
+
+`checks/audit.sh` is read-only. It reports PASS / WARN / FAIL for:
+
+- pending (security) updates, reboot required, unattended upgrades, clock sync, disk usage
+- effective sshd settings (root login, password login, X11)
+- extra UID-0 accounts and accounts with empty passwords
+- UFW status and rules, fail2ban status and current bans
+- every port listening on a non-localhost address, with the process name, and rpcbind (port 111) exposed
+- Docker containers publishing ports that UFW doesn't allow (Docker bypasses UFW). Ports UFW allows anyway, like 80/443 on a reverse proxy, are fine.
+- nginx version hiding
+- whether Tailscale is connected
+- whether IMDSv2 is enforced (on EC2)
+
+Every problem that can be fixed automatically comes with a fix. Apply it from **Audit & fix** in `./ops` with Enter, or by hand with the `sudo checks/fix.sh …` command printed under it. See [Audit & fix](ops-ui.md#audit--fix).
+
+It runs automatically at the end of `bootstrap.sh`. Run it any time:
+
+```bash
+sudo /opt/ops-scripts/checks/audit.sh
+```
+
+It exits with code `1` if anything FAILs, so you can use it in scripts and CI.

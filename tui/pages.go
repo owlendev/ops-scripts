@@ -199,7 +199,7 @@ func (p *secrets) View() string {
 			sCode.Render("ssh-keygen -t ed25519 -f ~/.ssh/acme-ec2 -C acme-ec2") + "\n\n" +
 			"Then import " + sCode.Render("~/.ssh/acme-ec2.pub") + " in your cloud console\n" +
 			"(AWS: EC2 → Key Pairs → Actions → Import key pair).\n" +
-			sMuted.Render("Details: \"EC2 key pairs\" in README.md")
+			sMuted.Render("Details: \"EC2 key pairs\" in docs/secrets.md")
 		b.WriteString("  " + strings.ReplaceAll(sBox.Width(width).Render(txt), "\n", "\n  "))
 	case p.value != "":
 		box := sBox.Width(width).Render(sGreen.Bold(true).Render(p.value) + "\n\n" +

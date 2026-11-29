@@ -1,0 +1,74 @@
+# Configuration
+
+## Client configs
+
+`config/default.env` has every setting with a safe default. **Don't edit it for a client.** Copy an example and change only what that client needs:
+
+```bash
+cp examples/web-server.env clients/acme.env
+```
+
+```bash
+# clients/acme.env
+HOSTNAME_FQDN=web1.acme.com
+TIMEZONE=Asia/Riyadh
+ENABLE_NGINX=yes
+CERTBOT_DOMAINS="acme.com www.acme.com"
+CERTBOT_EMAIL=it@acme.com
+SSH_ALLOW_FROM=203.0.113.4/32
+```
+
+Precedence: **config file > environment variables > defaults**.
+
+`clients/` and `*.pem` are in `.gitignore`. Keep client configs and keys out of git, or in a separate private repo.
+
+| Example | Use for |
+|---|---|
+| `examples/web-server.env` | A website on nginx with Let's Encrypt HTTPS |
+| `examples/docker-host.env` | Apps in Docker containers, nginx in front, AWS CLI for ECR |
+| `examples/minimal.env` | Hardened base only, no web ports |
+| `machines/*.env` | Home lab recipes for Proxmox (`dns`, `apps`, `lxc`, `vm`); see [Home lab on Proxmox](homelab/README.md) |
+
+
+## Configuration reference
+
+All variables are in `config/default.env`. The main ones:
+
+| Variable | Default | Notes |
+|---|---|---|
+| `ENABLE_<MODULE>` | see above | `yes` / `no` per module |
+| `ADMIN_USER` | `ubuntu` | Your login user (`admin` on Debian AMIs) |
+| `TIMEZONE` | `UTC` | e.g. `Asia/Riyadh` |
+| `HOSTNAME_FQDN` | empty | e.g. `web1.acme.com` |
+| `EXTRA_PACKAGES` | empty | Space-separated extra apt packages |
+| `CLI_TOOLS` | 19 tools | apt package names for `cli-tools` |
+| `CLI_SHELL_INTEGRATION` | `yes` | `ll`/`lt` aliases, `z`, fzf key bindings |
+| `DEV_TOOLS` | `git lazygit neovim` | Items for `dev-tools` |
+| `GIT_USER_NAME` / `GIT_USER_EMAIL` | empty | git identity for `ADMIN_USER` |
+| `TAILSCALE_AUTHKEY` | empty | `tskey-auth-…` to join automatically. **Secret**: pass it at run time, don't commit it |
+| `TAILSCALE_HOSTNAME` | empty | Name in your tailnet (default: system hostname) |
+| `TAILSCALE_SSH` | `no` | Enable Tailscale SSH |
+| `TAILSCALE_TAGS` | empty | e.g. `tag:server` (must exist in your tailnet policy) |
+| `TAILSCALE_SSH_ONLY` | `no` | Close public SSH once Tailscale is connected |
+| `SWAP_SIZE` | `auto` | `auto`, `0`, `1G`, `4G`… |
+| `FIREWALL_ALLOW_HTTP` / `_HTTPS` | `yes` | |
+| `FIREWALL_EXTRA_PORTS` | empty | e.g. `"8080/tcp 51820/udp"` |
+| `SSH_PORT` | `22` | See [changing the SSH port](security.md#changing-the-ssh-port) |
+| `SSH_ALLOW_FROM` | empty | Limit SSH in UFW to a CIDR |
+| `SSH_ALLOW_USERS` | empty | sshd `AllowUsers` |
+| `SSH_ALLOW_TCP_FORWARDING` | `yes` | Needed for `ssh -L` tunnels to databases |
+| `AUTO_UPDATES_REBOOT` | `no` | Let unattended-upgrades reboot at `AUTO_UPDATES_REBOOT_TIME` |
+| `REBOOT_IF_REQUIRED` | `no` | Reboot at the end of bootstrap if a kernel update needs it |
+| `CERTBOT_DOMAINS` / `CERTBOT_EMAIL` | empty | Request a Let's Encrypt cert (DNS must already point to the server) |
+| `TAILSCALE_ADVERTISE_ROUTES` | empty | Subnet router: LAN addresses tailnet devices may reach, e.g. `"192.168.1.50/32 192.168.1.2/32"` |
+| `APPS_DOMAIN` | `home.internal` | Apps get `https://<name>.<this>` |
+| `APPS_DIR` | `/srv/apps` | One folder per app |
+| `PROXY_TLS` | `internal` | `internal` (Caddy's CA, trust once per device) or `cloudflare` (real certificates) |
+| `PROXY_CF_API_TOKEN` / `PROXY_ACME_EMAIL` | empty | For `cloudflare` only. The token is a **secret** |
+| `PROXY_ALLOW_FROM` | `private_ranges 100.64.0.0/10` | Who Caddy answers (LAN + Tailscale); others get 403 |
+| `PROXY_SUBNET` | `172.30.0.0/24` | Subnet of the `proxy` network; change if it clashes with your LAN |
+| `APPS_BACKUP` / `APPS_BACKUP_TIME` | `yes` / `03:30` | Nightly backup of every app (data volumes + `.env`) and Caddy's CA |
+| `APPS_BACKUP_KEEP` / `APPS_BACKUP_DIR` | `7` / `/srv/backups` | How many to keep per app, and where |
+| `ADGUARD_REWRITES` | empty | Local names, e.g. `"*.home.internal=192.168.1.50"` |
+| `ADGUARD_USER` / `ADGUARD_PASSWORD` | `admin` / generated | Web UI login. The password is a **secret**; generated ones go to `/root/adguard-admin.txt` |
+| `ADGUARD_UPSTREAMS` | empty | Upstream DNS servers (default: AdGuard's Quad9 over HTTPS) |

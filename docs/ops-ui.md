@@ -1,0 +1,94 @@
+# The ops terminal UI
+
+```
+ ops  web1                                        Ubuntu 24.04 LTS · 10.0.0.13 · arm64
+──────────────────────────────────────────────────────────────────────────────────────
+  What do you want to do?
+
+ ┃ Guided setup
+    Pick modules, tools and settings, then run them
+
+   Audit & fix
+    Check security and health, then fix problems with Enter
+
+   Run a module
+    Run a single module on its own
+
+   Generate a secret
+    App secrets, database passwords, SSH key help
+```
+
+| Screen | What it does |
+|---|---|
+| **Guided setup** | Modules checklist (defaults pre-ticked), then CLI tools and dev tools checklists, then settings, but only those for the modules you picked. Values are checked as you type: user exists, valid timezone, port 1–65535… Ends with a review, an optional **save as config file**, and **Run now**. |
+| **Audit & fix** | Scans the server and lists every check. Problems have a **[fix]** you apply with **Enter**. [More below.](#audit--fix) |
+| **Run a module** | Run one module on its own, e.g. just `tailscale` or `nginx`. |
+| **Generate a secret** | App/JWT secrets, DB passwords, URL-safe and typeable passwords, made with Go's `crypto/rand`. Press **c** to copy to *your* clipboard, even over SSH (needs a terminal with OSC 52 support: kitty, Ghostty, WezTerm, iTerm2, Windows Terminal…). |
+
+While modules or fixes run you see live output and a ✓/✗ per module. Scroll with the arrow keys or PgUp/PgDn, and press **Ctrl-C** to cancel.
+
+| Key | Where | Does |
+|---|---|---|
+| ↑/↓, Enter | everywhere | move, choose |
+| Esc | everywhere | back |
+| Space / x | checklists | tick or untick |
+| a / p / r | Audit & fix | fix all safe / problems only / re-scan |
+| c | Generate a secret | copy to your clipboard |
+| Ctrl-C | while running | cancel |
+| q | home | quit |
+
+Ways to start it (they all open the same UI):
+
+```bash
+sudo ./ops                               # the main command
+sudo ./ops -c clients/acme.env           # start from a client config (its choices pre-ticked)
+sudo ./bootstrap.sh                      # no options = UI
+tools/push-and-run.sh -i key.pem ubuntu@host      # from your laptop: copy the repo, open the UI there
+```
+
+## Audit & fix
+
+```
+  Audit & fix   ✓ 9 pass  ! 2 warn  ✗ 3 fail
+  ✓ Fixed 4 issue(s). Verified by a fresh scan.
+
+  SSH
+ ┃ ✗ Password login enabled  [fix]
+   ! X11 forwarding enabled  [fix]
+  NETWORK
+   ! rpcbind listens on port 111 (only needed for NFS)  [fix]
+  ╭──────────────────────────────────────────────────────────────────╮
+  │ ✗ Password login enabled                                         │
+  │ Fix: Apply SSH hardening: keys only, no root login               │
+  │ Risk: careful (asks before running)   Enter to fix               │
+  ╰──────────────────────────────────────────────────────────────────╯
+```
+
+- **Enter** on a problem shows exactly what will run (`checks/fix.sh <fix>`). **Enter** again applies it, **Esc** cancels.
+- After a fix, the server is **scanned again automatically** and you're told whether it's really fixed. If it isn't, the fix's output stays on screen so you can see why.
+- **a** applies all **safe** fixes in one go: updates, auto-updates, fail2ban, NTP, disk cleanup… "Careful" fixes are never included in that, so you apply those one by one: SSH, firewall, reboot, opening a port, locking accounts. They show a warning first.
+- **p** shows problems only, **r** re-scans.
+- Some problems have no automatic fix, for example an unexpected UID-0 account, which could mean a compromise. Those show **[how]** with manual instructions.
+
+The fixes are plain bash in `checks/fix.sh`, so they work without the UI too:
+
+```bash
+sudo checks/fix.sh --list
+sudo checks/fix.sh rpcbind
+sudo checks/fix.sh docker-allow 443/udp
+```
+
+The plain `checks/audit.sh` report prints the matching `fix:` command under every problem.
+
+## How ./ops gets the UI
+
+The UI is one static binary per CPU, `bin/ops-linux-amd64` or `bin/ops-linux-arm64`, with nothing to install. `bin/` is git-ignored, so on a fresh clone `./ops` gets the binary like this:
+
+1. **Already in `bin/`**: it uses it. `tools/push-and-run.sh` copies your laptop's `bin/` along, so binaries you built there are used as they are.
+2. **Go installed**: it builds the binary from `tui/`.
+3. **Otherwise**: it downloads the binary from the [latest GitHub release](https://github.com/owlendev/ops-scripts/releases) and checks it against the release's `checksums.txt`. If the checksum doesn't match, the binary isn't installed.
+4. **None of that works** (no internet, an unusual CPU): it opens `setup.sh` instead. That's a simpler whiptail menu with the same modules and settings, and it needs nothing extra.
+
+To update the UI, delete `bin/` and run `./ops` again.
+
+Using your own fork? Point the download at it: `sudo OPS_RELEASE_REPO=you/ops-scripts ./ops`.

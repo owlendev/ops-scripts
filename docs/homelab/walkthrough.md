@@ -5,7 +5,7 @@ we hit is written next to the step where it happens. The ones that were bugs in
 ops-scripts are fixed in the code; the ones that are about your network or devices
 have their fix here.
 
-The README ("Home lab on Proxmox") is the short reference. This is the long version,
+[README.md](README.md) in this folder is the short reference, and [apps.md](apps.md) has every ops-app command with examples. This is the long version,
 with the why.
 
 ```

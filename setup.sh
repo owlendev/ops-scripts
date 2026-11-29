@@ -317,7 +317,7 @@ generate_secret() {
     url)   cmd="openssl rand -base64 32 | tr '+/' '-_' | tr -d '='" ;;
     human) cmd="openssl rand -base64 18 | tr -d '+/='" ;;
     ssh)
-      wt --msgbox "Create the key on YOUR computer, not on the server:\n\n  ssh-keygen -t ed25519 -f ~/.ssh/acme-ec2 -C acme-ec2\n\nThen import ~/.ssh/acme-ec2.pub in the AWS console:\nEC2 > Key Pairs > Actions > Import key pair.\n\nSee 'EC2 key pairs' in README.md for details." 16 "$W"
+      wt --msgbox "Create the key on YOUR computer, not on the server:\n\n  ssh-keygen -t ed25519 -f ~/.ssh/acme-ec2 -C acme-ec2\n\nThen import ~/.ssh/acme-ec2.pub in the AWS console:\nEC2 > Key Pairs > Actions > Import key pair.\n\nSee 'EC2 key pairs' in docs/secrets.md for details." 16 "$W"
       return 0 ;;
   esac
   value="$(bash -c "$cmd")"
