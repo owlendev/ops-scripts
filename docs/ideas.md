@@ -111,3 +111,7 @@ or the router as the secondary (but that skips ad blocking and local names).
   Immich's own compose file when Immich changes it (their release notes say so).
 - **The Proxmox host's own hints**: everything printed on the Proxmox host must work
   as root without `sudo` (Proxmox doesn't ship it). Keep it that way in new messages.
+- **Linking the apps VM to AdGuard rewrites `clients/<dns>.env` inside the dns machine**
+  (`new-machine.sh`, "Point the app names here"): it copies the host's copy over it, so
+  edits made inside the dns machine are lost on every `--refresh` of the apps VM. Update
+  only the `ADGUARD_REWRITES` line there instead, like `--refresh` now keeps `clients/`.

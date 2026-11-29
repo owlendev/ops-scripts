@@ -69,6 +69,7 @@ Overview: **[docs/homelab/](docs/homelab/README.md)**. First time? Follow the
 | **Home lab** | |
 | [Home lab on Proxmox](docs/homelab/README.md) | How it fits together, creating machines, recipes, backups |
 | [Apps (ops-app)](docs/homelab/apps.md) | Deploy from Git, templates, names, updates, backups, examples |
+| [How ops-app and Caddy work](docs/homelab/how-it-works.md) | A request's journey, the Caddyfile, sites, the proxy network, route/unroute, certificates |
 | [Walkthrough](docs/homelab/walkthrough.md) | A real setup start to finish, with every hiccup and a troubleshooting table |
 | **Everything else** | |
 | [Troubleshooting](docs/troubleshooting.md) | Common problems and fixes |

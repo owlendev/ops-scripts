@@ -34,6 +34,9 @@ https://jellyfin.home.internal
 - **Every route change is checked** with `caddy validate` first. If Caddy rejects it,
   the change is undone, so the running config is never broken.
 
+How Caddy, the names and the proxy network work underneath, with the real config:
+**[how-it-works.md](how-it-works.md)**.
+
 ## Ready-made apps (templates)
 
 One line each: `sudo ops-app new <name> --template <template> && sudo ops-app up <name>`.

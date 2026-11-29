@@ -15,7 +15,7 @@ Proxmox
       └── ...         ┘
 ```
 
-**How a request flows:** your laptop asks AdGuard for `nextcloud.home.internal` and gets `192.168.1.50`. The browser connects to port 443 there, and Caddy reads the name and forwards the request to the `nextcloud` container. Every app uses the same port 443; only the name differs.
+**How a request flows** (the long version, with Caddy's real config: [how-it-works.md](how-it-works.md)): your laptop asks AdGuard for `nextcloud.home.internal` and gets `192.168.1.50`. The browser connects to port 443 there, and Caddy reads the name and forwards the request to the `nextcloud` container. Every app uses the same port 443; only the name differs.
 
 **Certificates:** Caddy runs its own small certificate authority and gives every app a certificate automatically. You install Caddy's root certificate **once per device**, and every app (now and later) shows a padlock. If you'd rather install nothing, buy a domain on Cloudflare and set `PROXY_TLS=cloudflare`: Caddy then gets real Let's Encrypt certificates through Cloudflare's DNS. Nothing is exposed to the internet either way.
 
