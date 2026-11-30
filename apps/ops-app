@@ -16,7 +16,7 @@ SITES="$PROXY/conf/sites"
 KEYS="$APPS_DIR/.keys"      # deploy keys for private Git repos (root only)
 META="$APPS_DIR/.meta"      # per-app facts: where its code comes from, last good commit
 BACKUPS="${APPS_BACKUP_DIR:-/srv/backups}"
-KEEP="${APPS_BACKUP_KEEP:-7}"
+KEEP="${APPS_BACKUP_KEEP:-4}"
 DATA="${APPS_DATA_DIR:-/srv/data}"   # big files (media, photos): templates mount folders from here
 
 if [[ -t 1 ]]; then R=$'\033[31m' G=$'\033[32m' Y=$'\033[33m' B=$'\033[1m' D=$'\033[2m' N=$'\033[0m'
@@ -54,7 +54,7 @@ ${B}Deploy your own app from Git${N} (a website, a SaaS, Kontor...)
   ops-app rollback <name>                        go back to the version before the last update
   ops-app env <name>                             what's set in its .env, and what's still empty
 
-${B}Backups${N} (nightly by default, kept $KEEP days, in $BACKUPS)
+${B}Backups${N} (nightly by default, the newest $KEEP per app kept, in $BACKUPS)
   ops-app backup <name>|--all [--live]           data volumes + .env + files; stops the app briefly
   ops-app backups [<name>]                       list backups
   ops-app restore <name> <file> --yes            put a backup back (makes a backup of now first)
@@ -913,16 +913,40 @@ helper_image() { docker inspect -f '{{.Config.Image}}' caddy 2>/dev/null || echo
 app_dirs() { local d; for d in "$APPS_DIR"/*/; do d="${d%/}"; [[ "$(basename "$d")" == [_.]* ]] && continue; [[ -f "$d/compose.yml" || -f "$d/compose.yaml" || -f "$d/docker-compose.yml" || -f "$d/docker-compose.yaml" ]] && basename "$d"; done; }
 LAST_BACKUP=""
 
+# Which of an app's volumes to leave out of its backups: the ones that are only a
+# cache the app rebuilds by itself (build caches, an image builder). Left out when the
+# name ends in cache, builder, buildkit or tmp (kontor-builder, build-cache; not
+# builder-keys), or exactly the names in OPS_BACKUP_SKIP in the app's .env when that
+# line exists (OPS_BACKUP_SKIP= with nothing backs up every volume).
+skip_volume() { # dir volume -> true if it's left out
+  local d="$1" v="$2" short list
+  short="$(docker volume inspect -f '{{index .Labels "com.docker.compose.volume"}}' "$v" 2>/dev/null || true)"
+  short="${short:-$v}"
+  if grep -qE '^OPS_BACKUP_SKIP=' "$d/.env" 2>/dev/null; then
+    list="$(grep -E '^OPS_BACKUP_SKIP=' "$d/.env" | tail -1 | cut -d= -f2- | tr -d '"'"'" | tr ',' ' ')"
+    [[ " $list " == *" $short "* || " $list " == *" $v "* ]]
+  else
+    [[ "$short" =~ (^|[-_])(cache|caches|builder|buildkit|tmp)$ ]]
+  fi
+}
+
 # backup_one NAME LIVE(0|1): data volumes + the app's own files that aren't in Git
 # (.env, data folders). The app is stopped meanwhile unless LIVE, so databases are
-# copied in a consistent state.
+# copied in a consistent state. Volumes that are only a cache are left out (skip_volume).
 backup_one() {
   local name="$1" live="$2" d="$APPS_DIR/$1" proj vols out ts tmp img stopped=0 v
   [[ -d "$d" ]] || { bad "No app $name"; return 1; }
   proj="$(compose "$d" config --format json 2>/dev/null | jq -r '.name // empty')"
   [[ -n "$proj" ]] || { bad "$name: docker compose can't read its folder"; return 1; }
-  vols="$(docker volume ls -q --filter "label=com.docker.compose.project=$proj")"
+  local all skipped=""; all="$(docker volume ls -q --filter "label=com.docker.compose.project=$proj")"; vols=""
+  for v in $all; do
+    if skip_volume "$d" "$v"; then skipped+="$v "; else vols+="$v"$'\n'; fi
+  done
+  vols="${vols%$'\n'}"
+  [[ -n "$skipped" ]] && info "Left out (only a cache, rebuilt by itself): ${skipped% }. Change with OPS_BACKUP_SKIP in $d/.env"
   out="$BACKUPS/$name"; install -d -m 700 "$BACKUPS" "$out"
+  # Leftovers of a backup or restore that was interrupted.
+  find "$BACKUPS" -maxdepth 1 -name '.tmp.*' -mmin +360 -exec rm -rf {} + 2>/dev/null || true
   ts="$(date +%Y%m%d-%H%M%S)"; tmp="$(mktemp -d -p "$BACKUPS" .tmp.XXXX)"; img="$(helper_image)"
   if (( ! live )) && [[ -n "$(compose "$d" ps -q --status running 2>/dev/null)" ]]; then
     info "Stopping $name for a moment, so its data is copied in a consistent state"
@@ -945,12 +969,14 @@ backup_one() {
     echo "app=$name"; echo "date=$(date -Is)"; echo "host=$(hostname)"
     [[ -d "$d/.git" ]] && echo "commit=$(git -C "$d" rev-parse HEAD)"
     echo "volumes=$(tr '\n' ' ' <<< "$vols")"
+    echo "skipped=${skipped% }"
   } > "$tmp/backup.txt"
   if (( rc )); then rm -rf "$tmp"; return 1; fi
   LAST_BACKUP="$out/$name-$ts.tar.gz"
   tar -C "$tmp" -czf "$LAST_BACKUP" . && chmod 600 "$LAST_BACKUP"; rm -rf "$tmp"
-  # Keep the newest $KEEP.
-  ls -1t "$out/$name"-*.tar.gz 2>/dev/null | tail -n +"$((KEEP + 1))" | xargs -r rm -f
+  # Keep only the newest $KEEP (this one included); older ones are deleted.
+  local old; old="$(ls -1t "$out/$name"-*.tar.gz 2>/dev/null | tail -n +"$((KEEP + 1))" || true)"
+  [[ -n "$old" ]] && { xargs -r rm -f <<< "$old"; info "Deleted $(wc -l <<< "$old") older backup(s): the newest $KEEP are kept (APPS_BACKUP_KEEP)"; }
   ok "Backed up $name: $LAST_BACKUP ($(du -h "$LAST_BACKUP" | cut -f1))"
 }
 

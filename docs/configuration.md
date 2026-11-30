@@ -68,7 +68,7 @@ All variables are in `config/default.env`. The main ones:
 | `PROXY_ALLOW_FROM` | `private_ranges 100.64.0.0/10` | Who Caddy answers (LAN + Tailscale); others get 403 |
 | `PROXY_SUBNET` | `172.30.0.0/24` | Subnet of the `proxy` network; change if it clashes with your LAN |
 | `APPS_BACKUP` / `APPS_BACKUP_TIME` | `yes` / `03:30` | Nightly backup of every app (data volumes + `.env`) and Caddy's CA |
-| `APPS_BACKUP_KEEP` / `APPS_BACKUP_DIR` | `7` / `/srv/backups` | How many to keep per app, and where |
+| `APPS_BACKUP_KEEP` / `APPS_BACKUP_DIR` | `4` / `/srv/backups` | How many to keep per app (older ones are deleted), and where |
 | `ADGUARD_REWRITES` | empty | Local names, e.g. `"*.home.internal=192.168.1.50"` |
 | `ADGUARD_USER` / `ADGUARD_PASSWORD` | `admin` / generated | Web UI login. The password is a **secret**; generated ones go to `/root/adguard-admin.txt` |
 | `ADGUARD_UPSTREAMS` | empty | Upstream DNS servers (default: AdGuard's Quad9 over HTTPS) |

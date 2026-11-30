@@ -126,8 +126,20 @@ forwarding.
 
 Every night (`APPS_BACKUP_TIME`, default 03:30), each app is stopped for a few seconds
 while its data volumes and its files that aren't in Git (`.env`, config folders) are
-copied to `/srv/backups/<app>/`. Caddy's certificate authority is included. The newest 7
-are kept. They hold secrets, so they're root-only. Proxmox backups of the VM are the
+copied to `/srv/backups/<app>/`. Caddy's certificate authority is included. Only the
+newest 4 per app are kept (`APPS_BACKUP_KEEP`); each new backup deletes the oldest. They
+hold secrets, so they're root-only.
+
+Volumes that are only a **cache** are left out, so backups stay small and the app's pause
+stays short: any volume whose name ends in `cache`, `builder`, `buildkit` or `tmp` (Kontor's
+`kontor-builder`, which holds every image its builder made). The app rebuilds them by
+itself. To choose yourself, add a line to the app's `.env`:
+```bash
+OPS_BACKUP_SKIP=kontor-builder,build-cache   # leave out exactly these
+OPS_BACKUP_SKIP=                             # leave out nothing
+```
+Kontor's own backups live inside `kontor-data`, so they're still copied. That's on purpose:
+they're your safest copy. Proxmox backups of the VM are the
 whole-machine layer on top. Kontor's own encrypted backups (Settings → Backups) stay
 your main backup for Kontor.
 
