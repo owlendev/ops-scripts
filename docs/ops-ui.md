@@ -42,6 +42,7 @@ Ways to start it (they all open the same UI):
 
 ```bash
 sudo ./ops                               # the main command
+sudo ops                                 # the same from any folder (installed by the first ./ops)
 sudo ./ops -c clients/acme.env           # start from a client config (its choices pre-ticked)
 sudo ./bootstrap.sh                      # no options = UI
 sudo ops-app                             # no options = the UI's Apps screen (where app-proxy is installed)

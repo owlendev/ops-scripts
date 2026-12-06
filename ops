@@ -6,6 +6,9 @@
 # binary it already has, or else the simpler whiptail menu (setup.sh).
 #
 #   sudo ./ops [-c client.env]
+#
+# It also installs /usr/local/bin/ops, which runs this ./ops, so afterwards `sudo ops`
+# works from any folder (it follows the clone you last started ./ops from).
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -86,6 +89,25 @@ if [[ ! -x "$BIN" || "$have" != "$want" ]]; then
     fi
   fi
 fi
+
+# /usr/local/bin/ops: a launcher for this clone. Only ever replaces its own (marked)
+# launcher, never another program called ops. Set OPS_NO_LAUNCHER=1 to skip.
+LAUNCHER="${OPS_LAUNCHER:-/usr/local/bin/ops}"
+install_launcher() {
+  local body
+  body="$(printf '#!/bin/sh\n# ops-scripts launcher (written by %s): runs the ops UI from any folder.\nexec %q "$@"\n' \
+    "$ROOT/ops" "$ROOT/ops")"
+  [[ -z "${OPS_NO_LAUNCHER:-}" && -d "${LAUNCHER%/*}" ]] || return 0
+  [[ "$(cat "$LAUNCHER" 2>/dev/null)" == "$body" ]] && return 0
+  if [[ -e "$LAUNCHER" ]] && ! grep -q '^# ops-scripts launcher' "$LAUNCHER" 2>/dev/null; then
+    return 0 # someone else's ops: leave it
+  fi
+  local sudo=(); [[ "$(id -u)" -eq 0 ]] || sudo=(sudo)
+  printf '%s\n' "$body" | "${sudo[@]}" tee "$LAUNCHER.new" >/dev/null &&
+    "${sudo[@]}" chmod 0755 "$LAUNCHER.new" && "${sudo[@]}" mv -f "$LAUNCHER.new" "$LAUNCHER" &&
+    echo "Installed $LAUNCHER: from now on, 'sudo ops' works from any folder." || true
+}
+install_launcher
 
 if [[ "$(id -u)" -ne 0 ]]; then
   exec sudo "$BIN" --root "$ROOT" "$@"

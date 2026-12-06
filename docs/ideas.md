@@ -20,9 +20,6 @@ For reviewing at a glance. The numbers match the sections below.
 - [ ] 7. DNS has a single point of failure
 - [ ] 8. Tailscale on LXCs, and the remaining manual steps
 
-**New features**
-- [ ] 9. `sudo ops` from any folder
-
 **Smaller fixes**
 - [ ] `PROXY_TLS=cloudflare` is untested
 - [ ] Deploys need the TUI or a shell (no webhook)
@@ -104,13 +101,6 @@ or the router as the secondary (but that skips ad blocking and local names).
   apps VM for now.
 - Approving subnet routes and setting split DNS (`home.internal` → AdGuard) are manual
   steps in the Tailscale admin console. They could be automated with an API key.
-
-## New features
-
-### 9. `sudo ops` from any folder
-Install a small `/usr/local/bin/ops` that runs the repo's `./ops` (the way `ops-app` is
-installed), so you don't need to `cd` into the repo first. Done by a module or by `./ops`
-itself on first run.
 
 ## Smaller fixes
 

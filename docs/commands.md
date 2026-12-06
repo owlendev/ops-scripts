@@ -23,7 +23,7 @@ lives in the scripts. The UI only shows them and runs them.
 | [`setup.sh`](#setupsh-the-fallback-menu) | A simpler whiptail menu | opens by itself when the UI can't run | any server |
 | [`tools/*.sh`](#tools-run-from-your-laptop) | Copy the repo to a server, launch or destroy EC2 | — | **your laptop** |
 
-**Rule of thumb:** on a server, type `sudo ./ops` and pick from the menu. Use the
+**Rule of thumb:** on a server, type `sudo ops` (or `sudo ./ops` in the repo) and pick from the menu. Use the
 commands below when you want a one-liner, a script, or the details.
 
 ---
@@ -33,7 +33,13 @@ commands below when you want a one-liner, a script, or the details.
 ```bash
 sudo ./ops                    # open the menu
 sudo ./ops -c clients/acme.env  # start Guided setup from a saved config
+sudo ops                      # the same, from any folder
 ```
+
+The first `./ops` installs `/usr/local/bin/ops`, a two-line launcher for this clone, so
+afterwards `sudo ops` works from anywhere (on Proxmox, just `ops`: you're root there). With
+several clones, it runs the one you last started `./ops` from. It never replaces another
+program called `ops`; set `OPS_NO_LAUNCHER=1` to skip it.
 
 The menu changes with the machine:
 
