@@ -27,7 +27,7 @@ The first start downloads the UI (about 5 MB, [checksum-verified](ops-ui.md#how-
 
 > **Keep your SSH session open** while SSH hardening runs, and test a **new** login in a second terminal before you close it. The module protects you from lockouts (it refuses to disable passwords if no SSH key is installed), but a second window is the safety net.
 
-**Later:** `cd ops-scripts && git pull && sudo ./ops`. The pull updates the scripts. The UI binary stays as it is until you delete `bin/`, and then `./ops` fetches the latest release.
+**Later:** `cd ops-scripts && git pull && sudo ./ops`. The pull updates the scripts, and when the UI code changed too, `./ops` rebuilds the UI (or downloads the latest release) before starting it.
 
 
 ## Other ways to run it

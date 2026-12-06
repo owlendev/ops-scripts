@@ -15,14 +15,7 @@ but that address carries STC's prefix, which can change. Options:
 - `ops-app doctor` (or a check on the dns machine) warns when a device-facing DNS answer
   for `ca.home.internal` is missing, and prints AdGuard's current IPv6 address.
 
-### 2. `./ops` keeps running an old UI after `git pull`
-`ops` only builds or downloads `bin/ops-linux-<arch>` when the file is **missing**.
-After pulling new code, the old binary keeps running, without new screens (e.g.
-New machine) or settings. Today's workaround: `rm bin/ops-linux-*` then `./ops`.
-Fix: write the version next to the binary, and rebuild or redownload when it differs
-from the checkout (`git describe`, or a hash of `tui/`).
-
-### 3. Backups: the Proxmox side
+### 2. Backups: the Proxmox side
 App-level backups now exist (`ops-app backup`, nightly, including Caddy's CA). What's
 still missing:
 - On the Proxmox host: the nightly vzdump job onto the `hdd` storage was made by hand in
@@ -36,14 +29,14 @@ still missing:
   instead dump it (`pg_dump`/`mysqldump`) live. A per-app hook would allow that.
 - A tested restore on a fresh VM, written down.
 
-### 4. Firewall for LXCs, done by Proxmox
+### 3. Firewall for LXCs, done by Proxmox
 UFW may not run inside an unprivileged container. The module then only warns.
 Better: let a recipe list its open ports (e.g. `PVE_FIREWALL_ALLOW="22/tcp 53 80/tcp"`),
 and have `new-machine.sh` turn on the Proxmox firewall for that guest with those rules
 (`pvesh` under `/nodes/<node>/lxc/<id>/firewall`). It then works the same whether or
 not UFW works inside.
 
-### 5. Lint scripts in CI
+### 4. Lint scripts in CI
 CI runs `go vet` only when the UI changes. Nothing checks the bash scripts, and
 shellcheck wasn't available when this work was written. Add a workflow on every push:
 `shellcheck -x` on `bootstrap.sh setup.sh lib/ modules/ checks/ proxmox/ apps/ops-app`,
@@ -52,7 +45,7 @@ shellcheck wasn't available when this work was written. Add a workflow on every 
 
 ## Important next
 
-### 6. Audit & fix don't know the new modules
+### 5. Audit & fix don't know the new modules
 `checks/audit.sh` has no checks for app-proxy or AdGuard. Add checks, with fixes in
 `checks/fix.sh`:
 - Caddy is running and its config is valid (`ops-app doctor` already does this);
@@ -60,19 +53,19 @@ shellcheck wasn't available when this work was written. Add a workflow on every 
 - the root certificate is exported;
 - AdGuard answers on port 53, and its rewrites match `ADGUARD_REWRITES`.
 
-### 7. Update and remove machines from the UI
+### 6. Update and remove machines from the UI
 - **Update**: `proxmox/new-machine.sh --refresh <id>` does it from the shell (keeps the
   machine's `clients/<name>.env`). Add it to the UI as "Machines → update".
 - **Remove**: there's no delete. When a guest is destroyed in Proxmox, its file in
   `/etc/ops-scripts/machines/` stays, and `--list` shows it as "deleted". Add "remove",
   which also drops its AdGuard name.
 
-### 8. DNS has a single point of failure
+### 7. DNS has a single point of failure
 If the AdGuard LXC is down, every device loses DNS. Options: a second AdGuard LXC
 kept in sync (adguardhome-sync), handed out by DHCP as the secondary DNS server;
 or the router as the secondary (but that skips ad blocking and local names).
 
-### 9. Tailscale on LXCs, and the remaining manual steps
+### 8. Tailscale on LXCs, and the remaining manual steps
 - Tailscale inside an unprivileged LXC needs `/dev/net/tun` passed through (a line
   in `/etc/pve/lxc/<id>.conf`). Recipes can't do that yet, so keep Tailscale on the
   apps VM for now.

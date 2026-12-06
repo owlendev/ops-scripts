@@ -84,11 +84,11 @@ The plain `checks/audit.sh` report prints the matching `fix:` command under ever
 
 The UI is one static binary per CPU, `bin/ops-linux-amd64` or `bin/ops-linux-arm64`, with nothing to install. `bin/` is git-ignored, so on a fresh clone `./ops` gets the binary like this:
 
-1. **Already in `bin/`**: it uses it. `tools/push-and-run.sh` copies your laptop's `bin/` along, so binaries you built there are used as they are.
+1. **Already in `bin/` and up to date**: it uses it. Next to the binary, `bin/ops-linux-<arch>.src` holds a hash of the `tui/` code it was made from (`tui/source-hash.sh`). If the checkout's `tui/` hash differs, for example after a `git pull`, the binary is out of date and `./ops` gets a new one as below. `tools/push-and-run.sh` copies your laptop's `bin/` along, and `tui/build.sh` writes the hash, so binaries you built there are used as they are.
 2. **Go installed**: it builds the binary from `tui/`.
-3. **Otherwise**: it downloads the binary from the [latest GitHub release](https://github.com/owlendev/ops-scripts/releases) and checks it against the release's `checksums.txt`. If the checksum doesn't match, the binary isn't installed.
-4. **None of that works** (no internet, an unusual CPU): it opens `setup.sh` instead. That's a simpler whiptail menu with the same modules and settings, and it needs nothing extra.
+3. **Otherwise**: it downloads the binary from the [latest GitHub release](https://github.com/owlendev/ops-scripts/releases) and checks it against the release's `checksums.txt`. If the checksum doesn't match, the binary isn't installed. Each release also publishes `tui-source.sha256`. If the latest release is the binary you already have (a release takes a few minutes after a push), `./ops` says so and starts the current UI.
+4. **None of that works** (no internet, an unusual CPU): it starts the binary it already has, with a warning. If there's none, it opens `setup.sh` instead. That's a simpler whiptail menu with the same modules and settings, and it needs nothing extra.
 
-To update the UI, delete `bin/` and run `./ops` again.
+So `git pull && sudo ./ops` updates the UI too. To force a fresh one anyway, delete `bin/` and run `./ops` again.
 
 Using your own fork? Point the download at it: `sudo OPS_RELEASE_REPO=you/ops-scripts ./ops`.

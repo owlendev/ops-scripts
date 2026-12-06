@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # Starts the ops terminal UI (tui/), the main way to use this repo. Uses
-# bin/ops-linux-<arch>; if it's missing, builds it (when Go is installed) or
-# downloads it from the latest GitHub release and verifies its checksum.
-# If neither works, falls back to the simpler whiptail menu (setup.sh).
+# bin/ops-linux-<arch>; if it's missing, or the UI code changed since it was made
+# (e.g. after a git pull), builds it (when Go is installed) or downloads it from
+# the latest GitHub release and verifies its checksum. If that fails, runs the
+# binary it already has, or else the simpler whiptail menu (setup.sh).
 #
 #   sudo ./ops [-c client.env]
 set -euo pipefail
@@ -16,13 +17,20 @@ case "$(uname -m)" in
   *) ARCH="" ;;
 esac
 BIN="$ROOT/bin/ops-linux-$ARCH"
+STAMP="$BIN.src" # hash of the tui/ source the binary was made from (tui/source-hash.sh)
 
 fallback() {
   echo "ops: $1" >&2
+  shift # the rest are ./ops's own arguments, for setup.sh
   echo "ops: opening the simpler menu (setup.sh) instead." >&2
   sleep 2
   if [[ "$(id -u)" -ne 0 ]]; then exec sudo bash "$ROOT/setup.sh" "$@"; fi
   exec bash "$ROOT/setup.sh" "$@"
+}
+
+# Prints the hash of the UI source the latest release was built from ("" if unknown).
+release_hash() {
+  curl -fsSL "https://github.com/$REPO/releases/latest/download/tui-source.sha256" 2>/dev/null | head -c 64 || true
 }
 
 download() {
@@ -37,15 +45,42 @@ download() {
   install -m 0755 "$tmp/ops-linux-$ARCH" "$BIN"
 }
 
+# Couldn't get a new UI: keep using the one we have, or fall back to the menu.
+use_old() {
+  local why="$1"; shift
+  [[ -x "$BIN" ]] || fallback "$why" "$@"
+  echo "ops: $why; starting the UI you already have (it may lack newer screens)." >&2
+  sleep 2
+}
+
 [[ -n "$ARCH" ]] || fallback "no prebuilt UI for CPU $(uname -m)" "$@"
-if [[ ! -x "$BIN" ]]; then
+want="$(bash "$ROOT/tui/source-hash.sh")"
+have="$(cat "$STAMP" 2>/dev/null || true)"
+if [[ ! -x "$BIN" || "$have" != "$want" ]]; then
   mkdir -p "$ROOT/bin"
+  [[ -x "$BIN" ]] && echo "The UI code changed since this UI was made; updating it."
   if command -v go >/dev/null; then
     echo "Building the ops UI for $ARCH..."
-    (cd "$ROOT/tui" && CGO_ENABLED=0 go build -ldflags "-s -w" -o "$BIN" .) ||
-      fallback "build failed" "$@"
+    if (cd "$ROOT/tui" && CGO_ENABLED=0 go build -ldflags "-s -w" -o "$BIN.new" .); then
+      mv "$BIN.new" "$BIN" && echo "$want" > "$STAMP"
+    else
+      rm -f "$BIN.new"; use_old "build failed" "$@"
+    fi
   else
-    download || fallback "couldn't download the UI (no release yet, or no internet)" "$@"
+    rel="$(release_hash)"
+    if [[ -x "$BIN" && -n "$rel" && "$rel" == "$have" ]]; then
+      # The latest release is the binary we already run: it isn't built yet for
+      # this code (the release takes a few minutes after a push), or never will be.
+      echo "ops: the latest release doesn't have this UI code yet; using the current one." >&2
+      echo "ops: try again in a few minutes, or install Go to build it here." >&2
+      sleep 2
+    elif download; then
+      echo "$rel" > "$STAMP"
+      [[ -z "$rel" || "$rel" == "$want" ]] ||
+        echo "ops: note: the latest release is built from different UI code than this checkout." >&2
+    else
+      use_old "couldn't download the UI (no release yet, or no internet)" "$@"
+    fi
   fi
 fi
 

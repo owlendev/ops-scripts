@@ -69,6 +69,8 @@ jobs:
             CGO_ENABLED=0 GOOS=linux GOARCH=$arch go build \
               -ldflags "-s -w -X main.version=$VERSION" -o ../dist/ops-linux-$arch .
           done
+          # ./ops compares this with its checkout to know if the release has its UI code.
+          bash source-hash.sh > ../dist/tui-source.sha256
           cd ../dist && sha256sum ops-linux-* > checksums.txt
 
       - name: Publish

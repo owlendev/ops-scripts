@@ -6,4 +6,5 @@ clients/
 
 # Built TUI binaries (build with ./ops or download from releases)
 bin/
+/tui/tui
 dist/
