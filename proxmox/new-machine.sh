@@ -491,12 +491,22 @@ if has_feature "$CONF" APP_PROXY; then
     cur="$(mget "$f" ADGUARD_REWRITES)"
     new="$(tr ' ' '\n' <<< "$cur" | { grep -v -e "^\*\.$domain=" -e '^$' || true; } | tr '\n' ' ')*.$domain=$me"
     sed -i '/^ADGUARD_REWRITES=/d' "$f"; printf "ADGUARD_REWRITES='%s'\n" "$new" >> "$f"
-    # Run the adguard module inside that machine with its updated settings.
+    # Inside that machine, change only the ADGUARD_REWRITES line of its own settings file
+    # (keeping rewrites and other settings changed there), then run the adguard module.
+    # Only a machine without that file yet gets the host's copy.
     ( ID="$did"; KIND="$dkind"; IP="$(mget "$f" PVE_IP)"; ADMIN="$(mget "$f" ADMIN_USER)"
-      dq="$(printf '%q' "$dname")"
+      cf="$(printf '%q' "/opt/ops-scripts/clients/$dname.env")"; dq="$(printf '%q' "$dname")"
+      entry="$(printf '%q' "*.$domain=$me")"; drop="$(printf '%q' "^\*\.${domain//./\.}=")"
       guest_put "$f" /root/ops-machine.env &&
-      guest_sh "grep -v '^PVE_' /root/ops-machine.env > /opt/ops-scripts/clients/$dq.env; rm -f /root/ops-machine.env
-        chmod 600 /opt/ops-scripts/clients/$dq.env
+      guest_sh "set -e; f=$cf
+        if [ -f \$f ]; then
+          cur=\$( set +u; set -a; . \$f >/dev/null 2>&1; printf '%s' \"\${ADGUARD_REWRITES:-}\" )
+          new=\$(printf '%s' \"\$cur\" | tr ' ' '\\n' | { grep -v -e $drop -e '^\$' || true; } | tr '\\n' ' ')$entry
+          sed -i '/^ADGUARD_REWRITES=/d' \$f; printf \"ADGUARD_REWRITES='%s'\\n\" \"\$new\" >> \$f
+        else
+          grep -v '^PVE_' /root/ops-machine.env > \$f
+        fi
+        rm -f /root/ops-machine.env; chmod 600 \$f
         cd /opt/ops-scripts && bash bootstrap.sh -c clients/$dq.env --only adguard" ) && linked=1 ||
       { warn "Couldn't update AdGuard on $dname"
         hint "Add it by hand: AdGuard web UI → Filters → DNS rewrites → Add: *.$domain → $me"; }
