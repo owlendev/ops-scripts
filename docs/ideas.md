@@ -1,7 +1,43 @@
 # Fixes and ideas
 
 Known problems and next steps, most important first. Each item says why it matters
-and where to start. When one is done, delete it here (git history keeps the record).
+and where to start. When one is done, delete it here, both its line in the checklist and
+its section (git history keeps the record).
+
+## Checklist
+
+For reviewing at a glance. The numbers match the sections below.
+
+**Fix first**
+- [ ] 1. IPv6 DNS from the router breaks `home.internal`
+- [ ] 2. Backups: the Proxmox side (vzdump job, `/srv/data`, off-site copy, live DB dumps, a tested restore)
+- [ ] 3. Firewall for LXCs, done by Proxmox
+- [ ] 4. Lint scripts in CI (needs shellcheck)
+
+**Important next**
+- [ ] 5. Audit & fix check app-proxy and AdGuard
+- [ ] 6. Update and remove machines from the UI
+- [ ] 7. DNS has a single point of failure
+- [ ] 8. Tailscale on LXCs, and the remaining manual steps
+
+**New features**
+- [ ] 9. `ops-app` with no arguments opens the UI on its Apps page
+- [ ] 10. Apps in the menu everywhere, with "install app-proxy" when it's missing
+- [ ] 11. `sudo ops` from any folder
+- [ ] 12. The docs as a website (GitHub Pages)
+
+**Smaller fixes**
+- [ ] `PROXY_TLS=cloudflare` is untested
+- [ ] Deploys need the TUI or a shell (no webhook)
+- [ ] `ops-app deploy` guesses `.env` values from names
+- [ ] Shared proxy network: apps can reach each other
+- [ ] Kontor trusts `X-Forwarded-For` from any proxied app
+- [ ] The "IP in use" check relies on ping
+- [ ] The AdGuard password is in a plain-text file
+- [ ] `ops-app upgrade nextcloud`, one major version at a time
+- [ ] No Proxmox mode in `setup.sh`
+- [ ] Jellyfin without QuickSync
+- [ ] Immich's database image is pinned by hand
 
 ## Fix first
 
@@ -71,6 +107,33 @@ or the router as the secondary (but that skips ad blocking and local names).
   apps VM for now.
 - Approving subnet routes and setting split DNS (`home.internal` → AdGuard) are manual
   steps in the Tailscale admin console. They could be automated with an API key.
+
+## New features
+
+### 9. `ops-app` with no arguments opens the UI on its Apps page
+`ops-app` alone only prints its help today. In a terminal, it could start the ops UI
+straight on the **Apps** page (`/opt/ops-scripts/ops --page apps`, a new flag in
+`tui/main.go`), so the apps VM has a dashboard for apps without a second UI to maintain.
+`ops-app help` and every subcommand stay as they are, for scripts. Missing pieces on the
+Apps page compared to `ops-app help` (rollback, remove, route, logs...) get added there.
+
+### 10. Apps in the menu everywhere, with "install app-proxy" when it's missing
+The Apps item only shows when `ops-app` is installed. Show it always: where app-proxy is
+missing, the page explains what it is (Caddy + `ops-app`, needs Docker, takes ports
+80/443, not together with nginx), asks for `APPS_DOMAIN`, and runs
+`bootstrap.sh --only docker,app-proxy`. On a Proxmox host, it points to New machine →
+apps instead, since apps belong in the apps VM, not on the host.
+
+### 11. `sudo ops` from any folder
+Install a small `/usr/local/bin/ops` that runs the repo's `./ops` (the way `ops-app` is
+installed), so you don't need to `cd` into the repo first. Done by a module or by `./ops`
+itself on first run.
+
+### 12. The docs as a website (GitHub Pages)
+The docs are already Markdown with relative links, so a site is cheap: MkDocs Material
+built by a GitHub Actions workflow, with search and a sidebar. It needs Pages turned on in
+the repo settings (source: GitHub Actions). Check first that nothing in `docs/` is too
+personal to publish (the walkthrough has real addresses from the home network).
 
 ## Smaller fixes
 

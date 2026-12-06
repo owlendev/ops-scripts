@@ -59,6 +59,7 @@ Overview: **[docs/homelab/](docs/homelab/README.md)**. First time? Follow the
 | | |
 |---|---|
 | **Servers** | |
+| [Which command do I use?](docs/commands.md) | `./ops` is the dashboard; what each script under it does, where it runs, examples |
 | [Getting started](docs/getting-started.md) | Prepare a server: the UI, over SSH from your laptop, unattended, launching EC2 in one command, destroying |
 | [The ops terminal UI](docs/ops-ui.md) | Guided setup, Audit & fix, how `./ops` gets its binary |
 | [Configuration](docs/configuration.md) | Client config files (`clients/*.env`) and every setting |
