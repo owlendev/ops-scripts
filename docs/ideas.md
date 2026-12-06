@@ -21,10 +21,8 @@ For reviewing at a glance. The numbers match the sections below.
 - [ ] 8. Tailscale on LXCs, and the remaining manual steps
 
 **New features**
-- [ ] 9. `ops-app` with no arguments opens the UI on its Apps page
-- [ ] 10. Apps in the menu everywhere, with "install app-proxy" when it's missing
-- [ ] 11. `sudo ops` from any folder
-- [ ] 12. The docs as a website (GitHub Pages)
+- [ ] 9. `sudo ops` from any folder
+- [ ] 10. The docs as a website (GitHub Pages)
 
 **Smaller fixes**
 - [ ] `PROXY_TLS=cloudflare` is untested
@@ -110,26 +108,12 @@ or the router as the secondary (but that skips ad blocking and local names).
 
 ## New features
 
-### 9. `ops-app` with no arguments opens the UI on its Apps page
-`ops-app` alone only prints its help today. In a terminal, it could start the ops UI
-straight on the **Apps** page (`/opt/ops-scripts/ops --page apps`, a new flag in
-`tui/main.go`), so the apps VM has a dashboard for apps without a second UI to maintain.
-`ops-app help` and every subcommand stay as they are, for scripts. Missing pieces on the
-Apps page compared to `ops-app help` (rollback, remove, route, logs...) get added there.
-
-### 10. Apps in the menu everywhere, with "install app-proxy" when it's missing
-The Apps item only shows when `ops-app` is installed. Show it always: where app-proxy is
-missing, the page explains what it is (Caddy + `ops-app`, needs Docker, takes ports
-80/443, not together with nginx), asks for `APPS_DOMAIN`, and runs
-`bootstrap.sh --only docker,app-proxy`. On a Proxmox host, it points to New machine →
-apps instead, since apps belong in the apps VM, not on the host.
-
-### 11. `sudo ops` from any folder
+### 9. `sudo ops` from any folder
 Install a small `/usr/local/bin/ops` that runs the repo's `./ops` (the way `ops-app` is
 installed), so you don't need to `cd` into the repo first. Done by a module or by `./ops`
 itself on first run.
 
-### 12. The docs as a website (GitHub Pages)
+### 10. The docs as a website (GitHub Pages)
 The docs are already Markdown with relative links, so a site is cheap: MkDocs Material
 built by a GitHub Actions workflow, with search and a sidebar. It needs Pages turned on in
 the repo settings (source: GitHub Actions). Check first that nothing in `docs/` is too

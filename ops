@@ -21,7 +21,10 @@ STAMP="$BIN.src" # hash of the tui/ source the binary was made from (tui/source-
 
 fallback() {
   echo "ops: $1" >&2
-  shift # the rest are ./ops's own arguments, for setup.sh
+  shift # the rest are ./ops's own arguments, for setup.sh (minus the UI-only --page X)
+  local a; local -a keep=()
+  while [[ $# -gt 0 ]]; do a="$1"; shift; if [[ "$a" == --page ]]; then shift; else keep+=("$a"); fi; done
+  set -- "${keep[@]}"
   echo "ops: opening the simpler menu (setup.sh) instead." >&2
   sleep 2
   if [[ "$(id -u)" -ne 0 ]]; then exec sudo bash "$ROOT/setup.sh" "$@"; fi

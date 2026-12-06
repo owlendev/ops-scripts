@@ -17,8 +17,9 @@ func main() {
 	root := flag.String("root", "", "path to the ops-scripts folder (default: auto-detect)")
 	config := flag.String("c", "", "client config file to start from")
 	showVersion := flag.Bool("version", false, "print version and exit")
+	startPage := flag.String("page", "", "open this page first: apps (what `ops-app` alone does)")
 	flag.Usage = func() {
-		fmt.Fprintf(os.Stderr, "Usage: sudo ops [-c client.env] [--root DIR]\n\n")
+		fmt.Fprintf(os.Stderr, "Usage: sudo ops [-c client.env] [--root DIR] [--page apps]\n\n")
 		flag.PrintDefaults()
 	}
 	flag.Parse()
@@ -26,6 +27,10 @@ func main() {
 	if *showVersion {
 		fmt.Println("ops", version)
 		return
+	}
+	if *startPage != "" && *startPage != "apps" {
+		fmt.Fprintln(os.Stderr, "ops: unknown --page", *startPage, "(have: apps)")
+		os.Exit(2)
 	}
 	if os.Geteuid() != 0 {
 		fmt.Fprintln(os.Stderr, "ops changes system settings, so it needs root:  sudo ./ops")
@@ -45,7 +50,7 @@ func main() {
 		}
 	}
 
-	if _, err := tea.NewProgram(newApp(repo), tea.WithAltScreen()).Run(); err != nil {
+	if _, err := tea.NewProgram(newApp(repo, *startPage), tea.WithAltScreen()).Run(); err != nil {
 		fmt.Fprintln(os.Stderr, "ops:", err)
 		os.Exit(1)
 	}

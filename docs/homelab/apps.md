@@ -2,7 +2,8 @@
 
 Every app on the apps VM gets its own name with HTTPS, `https://<name>.home.internal`,
 and you never pick ports or edit Caddy's config. `ops-app` does it. Run it on the apps VM
-(`ssh apps`); `sudo /opt/ops-scripts/ops` → **Apps** does the same from a menu.
+(`ssh apps`). Typing `sudo ops-app` with nothing after it opens the **Apps** screen of the
+ops UI, which does all of it from menus. `ops-app help` lists the commands.
 
 - [How it works](#how-it-works)
 - [Ready-made apps (templates)](#ready-made-apps-templates)

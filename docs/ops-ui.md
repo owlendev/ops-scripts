@@ -23,6 +23,7 @@
 | **Guided setup** | Modules checklist (defaults pre-ticked), then CLI tools and dev tools checklists, then settings, but only those for the modules you picked. Values are checked as you type: user exists, valid timezone, port 1–65535… Ends with a review, an optional **save as config file**, and **Run now**. |
 | **Audit & fix** | Scans the server and lists every check. Problems have a **[fix]** you apply with **Enter**. [More below.](#audit--fix) |
 | **Run a module** | Run one module on its own, e.g. just `tailscale` or `nginx`. |
+| **Apps** | Everything `ops-app` does, from menus: your apps, add one (template or any image), deploy from Git, update, roll back, start/stop/restart, logs, settings, remove; names for things outside Docker; back up and restore; check everything; trust the certificates. Where apps aren't set up yet, it explains what that installs and does it (`bootstrap.sh --only docker,app-proxy`). On a Proxmox host it points to New machine → apps instead. |
 | **Generate a secret** | App/JWT secrets, DB passwords, URL-safe and typeable passwords, made with Go's `crypto/rand`. Press **c** to copy to *your* clipboard, even over SSH (needs a terminal with OSC 52 support: kitty, Ghostty, WezTerm, iTerm2, Windows Terminal…). |
 
 While modules or fixes run you see live output and a ✓/✗ per module. Scroll with the arrow keys or PgUp/PgDn, and press **Ctrl-C** to cancel.
@@ -43,6 +44,8 @@ Ways to start it (they all open the same UI):
 sudo ./ops                               # the main command
 sudo ./ops -c clients/acme.env           # start from a client config (its choices pre-ticked)
 sudo ./bootstrap.sh                      # no options = UI
+sudo ops-app                             # no options = the UI's Apps screen (where app-proxy is installed)
+sudo ./ops --page apps                   # the same, from the repo
 tools/push-and-run.sh -i key.pem ubuntu@host      # from your laptop: copy the repo, open the UI there
 ```
 

@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # ops-app: run Docker apps behind one Caddy, each at https://<name>.<APPS_DOMAIN>.
-# Installed to /usr/local/bin/ops-app by modules/85-app-proxy.sh. Run `ops-app help`.
+# Installed to /usr/local/bin/ops-app by modules/85-app-proxy.sh. Run `ops-app help`,
+# or `ops-app` alone in a terminal for the Apps screen of the ops UI.
 #
 # How it works: every app joins the shared Docker network "proxy" under its own name
 # (an alias), and publishes no ports. Caddy is the only container with ports (80/443);
@@ -66,6 +67,10 @@ ${B}Run${N}
   ops-app remove <name> --yes                    delete an app: backs it up, stops it, removes its
                                                  containers, data volumes, name and folder.
                                                  Its files on the data disk are kept (says where)
+
+${B}Screens${N}
+  ops-app                                        (no arguments, in a terminal) the Apps screen
+                                                 of the ops UI: everything here, from menus
 
 ${B}Check${N}
   ops-app doctor                                 check the proxy, DNS, and every app
@@ -1057,6 +1062,13 @@ cmd_reload() {
   ok "Caddy reloaded"
 }
 
+# No arguments in a terminal: open the ops UI on its Apps page (a dashboard for all
+# of the above). OPS_SCRIPTS_DIR comes from the conf; older installs used /opt.
+if [[ $# -eq 0 && -t 0 && -t 1 && -z "${OPS_APP_NO_UI:-}" ]]; then
+  ui="${OPS_SCRIPTS_DIR:-/opt/ops-scripts}/ops"
+  if [[ -x "$ui" ]]; then exec "$ui" --page apps; fi
+  printf '%s(The Apps screen needs ops-scripts at %s; showing the commands instead.)%s\n\n' "$D" "${ui%/ops}" "$N"
+fi
 cmd="${1:-help}"; shift || true
 case "$cmd" in
   new)     cmd_new "$@" ;;
@@ -1076,6 +1088,7 @@ case "$cmd" in
   backup)  cmd_backup "$@" ;;
   backups) cmd_backups "$@" ;;
   restore) cmd_restore "$@" ;;
+  ui)      exec "${OPS_SCRIPTS_DIR:-/opt/ops-scripts}/ops" --page apps ;;
   help|-h|--help) usage ;;
   *) usage >&2; exit 1 ;;
 esac

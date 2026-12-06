@@ -35,20 +35,30 @@ type app struct {
 	stack   []page
 	w, h    int
 	summary *auditSummary
+	start   string // --page
 }
 
-func newApp(repo *Repo) *app {
-	a := &app{repo: repo, host: readHostInfo()}
+func newApp(repo *Repo, start string) *app {
+	a := &app{repo: repo, host: readHostInfo(), start: start}
 	a.stack = []page{newHome(a)}
 	return a
 }
 
 func (a *app) top() page { return a.stack[len(a.stack)-1] }
 
+// startCmd opens the page asked for with --page (Esc from it leads to the menu).
+func (a *app) startCmd() tea.Cmd {
+	switch a.start {
+	case "apps":
+		return openApps(a.repo)
+	}
+	return nil
+}
+
 // Body size available to pages (minus header and footer).
 func (a *app) bodySize() (int, int) { return a.w, max(a.h-4, 5) }
 
-func (a *app) Init() tea.Cmd { return a.top().Init() }
+func (a *app) Init() tea.Cmd { return tea.Batch(a.top().Init(), a.startCmd()) }
 
 func (a *app) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch m := msg.(type) {
@@ -124,9 +134,14 @@ func newHome(a *app) *home {
 			menuItem{"pve-list", "Machines", "What ops made on this Proxmox, and how to log in to each"})
 		setupDesc = "Set up THIS Proxmox host itself (for new LXCs/VMs use New machine)"
 	}
-	if hasOpsApp() {
-		items = append(items, menuItem{"apps", "Apps", "Deploy your website/SaaS from Git, update, back up (ops-app)"})
+	appsDesc := "Add apps, deploy your website/SaaS from Git, update, back up (ops-app)"
+	if !hasOpsApp() {
+		appsDesc = "Not set up here yet: Caddy + ops-app, so every app gets https://<name>"
+		if isProxmox() {
+			appsDesc = "Apps live in their own VM: how to make one (New machine → apps)"
+		}
 	}
+	items = append(items, menuItem{"apps", "Apps", appsDesc})
 	return &home{app: a, items: append(items, []menuItem{
 		{"setup", "Guided setup", setupDesc},
 		{"audit", "Audit & fix", "Check security and health, then fix problems with Enter"},
@@ -184,7 +199,7 @@ func (p *home) open(key string) tea.Cmd {
 	case "pve-list":
 		return push(newPveMachines(r))
 	case "apps":
-		return push(newAppsPage())
+		return openApps(r)
 	}
 	return tea.Quit
 }

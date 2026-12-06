@@ -10,7 +10,7 @@ lives in the scripts. The UI only shows them and runs them.
  ├─ Guided setup, Run a module ──► bootstrap.sh  (runs modules/*.sh)
  ├─ Audit & fix ─────────────────► checks/audit.sh, checks/fix.sh
  ├─ New machine, Machines ───────► proxmox/new-machine.sh   (only on Proxmox)
- └─ Apps ────────────────────────► ops-app                  (only where app-proxy is installed)
+ └─ Apps ────────────────────────► ops-app      (or installs app-proxy first; `ops-app` alone opens this)
 ```
 
 | Command | What it is | Where `./ops` shows it | Runs on |
@@ -19,7 +19,7 @@ lives in the scripts. The UI only shows them and runs them.
 | [`bootstrap.sh`](#bootstrapsh-set-up-this-machine) | Sets up the machine it's on, by running modules | Guided setup, Run a module | any server |
 | [`checks/audit.sh`, `checks/fix.sh`](#checksauditsh-and-checksfixsh-check-and-repair) | Health and security report, and the fix for each problem | Audit & fix | any server |
 | [`proxmox/new-machine.sh`](#proxmoxnew-machinesh-create-lxcs-and-vms) | Creates LXCs and VMs from recipes and sets them up | New machine, Machines | the Proxmox host |
-| [`ops-app`](#ops-app-your-apps-behind-caddy) | Deploys, updates and backs up Docker apps behind Caddy | Apps | a machine with the `app-proxy` module |
+| [`ops-app`](#ops-app-your-apps-behind-caddy) | Deploys, updates and backs up Docker apps behind Caddy. Alone, it opens the Apps screen | Apps (offers to install it where missing) | a machine with the `app-proxy` module |
 | [`setup.sh`](#setupsh-the-fallback-menu) | A simpler whiptail menu | opens by itself when the UI can't run | any server |
 | [`tools/*.sh`](#tools-run-from-your-laptop) | Copy the repo to a server, launch or destroy EC2 | — | **your laptop** |
 
@@ -39,7 +39,9 @@ The menu changes with the machine:
 
 - **Everywhere:** Guided setup, Audit & fix, Run a module, Generate a secret.
 - **On a Proxmox host:** also New machine and Machines.
-- **Where `app-proxy` is installed** (`/usr/local/bin/ops-app` exists): also Apps.
+- **Apps** is always there. Where `app-proxy` is installed it manages your apps; where it
+  isn't, it explains what that installs and offers to do it. On a Proxmox host it points to
+  New machine → apps instead.
 
 `./ops` builds or downloads its binary the first time, and again when `tui/` changes
 after a `git pull`. Details: [The ops terminal UI](ops-ui.md).
@@ -96,6 +98,7 @@ Installed to `/usr/local/bin/ops-app` by the `app-proxy` module, usually on the 
 Every app gets `https://<name>.<APPS_DOMAIN>`, and only Caddy publishes ports.
 
 ```bash
+sudo ops-app                                         # no arguments: the Apps screen (menus for all of this)
 sudo ops-app list                                    # every app, where it goes, if it runs
 sudo ops-app new nextcloud --template nextcloud      # from a ready-made template
 sudo ops-app deploy kontor https://github.com/me/kontor.git   # your own app from Git
@@ -114,8 +117,8 @@ sudo ./bootstrap.sh --only docker,app-proxy
 Apps get names under `APPS_DOMAIN` (default `home.internal`). To change it, set it in a
 config file and pass `-c` (see [Configuration](configuration.md)).
 
-On Proxmox, the **apps** recipe in New machine does this for you.
-In the UI: **Apps**. More: [Apps (ops-app)](homelab/apps.md),
+Or in the UI: **Apps** → Set up (it asks for the domain). On Proxmox, the **apps** recipe
+in New machine does this for you. Once installed: **Apps**, or `sudo ops-app` alone. More: [Apps (ops-app)](homelab/apps.md),
 [How ops-app and Caddy work](homelab/how-it-works.md).
 
 ## `setup.sh`: the fallback menu
