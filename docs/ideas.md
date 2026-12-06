@@ -22,7 +22,6 @@ For reviewing at a glance. The numbers match the sections below.
 
 **New features**
 - [ ] 9. `sudo ops` from any folder
-- [ ] 10. The docs as a website (GitHub Pages)
 
 **Smaller fixes**
 - [ ] `PROXY_TLS=cloudflare` is untested
@@ -112,12 +111,6 @@ or the router as the secondary (but that skips ad blocking and local names).
 Install a small `/usr/local/bin/ops` that runs the repo's `./ops` (the way `ops-app` is
 installed), so you don't need to `cd` into the repo first. Done by a module or by `./ops`
 itself on first run.
-
-### 10. The docs as a website (GitHub Pages)
-The docs are already Markdown with relative links, so a site is cheap: MkDocs Material
-built by a GitHub Actions workflow, with search and a sidebar. It needs Pages turned on in
-the repo settings (source: GitHub Actions). Check first that nothing in `docs/` is too
-personal to publish (the walkthrough has real addresses from the home network).
 
 ## Smaller fixes
 

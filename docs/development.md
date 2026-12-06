@@ -74,6 +74,24 @@ tui/build.sh          # builds bin/ops-linux-amd64 and bin/ops-linux-arm64 (need
 The UI uses Charm's [Bubble Tea](https://github.com/charmbracelet/bubbletea), [huh](https://github.com/charmbracelet/huh) and [Lip Gloss](https://github.com/charmbracelet/lipgloss). Each screen is one file in `tui/`: `audit.go`, `setup.go`, `run.go`, `pages.go`. To add a check with a fix, add a `check` line in `checks/audit.sh` and a case in `checks/fix.sh`. The UI picks it up automatically.
 
 
+## The docs website
+
+The pages in `docs/` (plus this README as the home page) are published to
+[owlendev.github.io/ops-scripts](https://owlendev.github.io/ops-scripts/) with MkDocs Material.
+`.github/workflows/docs.yml` rebuilds and publishes the site on every push to main that
+changes `docs/`, `README.md` or `mkdocs.yml`. One-time setup: **Settings → Pages → Source:
+GitHub Actions**.
+
+- **A new page:** add it under `docs/`, then to `nav:` in `mkdocs.yml` and to the README's docs table.
+- **Links:** use relative links between pages (`modules.md`, `homelab/apps.md#how-it-works`),
+  so they work on GitHub and on the site. The build is strict: a broken link or anchor fails it.
+- **Preview locally:**
+
+  ```bash
+  python3 -m venv .venv && .venv/bin/pip install -r tools/docs-requirements.txt
+  PATH=.venv/bin:$PATH tools/docs-site.sh serve    # http://127.0.0.1:8000
+  ```
+
 ## Adding a module
 
 1. Create `modules/NN-my-thing.sh`. The number sets the order.

@@ -8,3 +8,7 @@ clients/
 bin/
 /tui/tui
 dist/
+
+# Docs website build (tools/docs-site.sh)
+/build/
+/.venv/

@@ -2,6 +2,8 @@
 
 Prepare fresh Ubuntu/Debian servers (AWS EC2, Oracle Cloud or any VPS) for client work: updated, hardened, with SSH/HTTP/HTTPS open and nothing else.
 
+**Docs website:** [owlendev.github.io/ops-scripts](https://owlendev.github.io/ops-scripts/) (the same pages as `docs/`, with search).
+
 This repo is only for **preparing** a server. Deploying the client's application is a separate step/repo.
 
 ```

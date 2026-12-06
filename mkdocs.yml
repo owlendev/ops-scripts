@@ -1,0 +1,73 @@
+# The docs website (GitHub Pages), built from docs/ and README.md by tools/docs-site.sh.
+# Published by .github/workflows/docs.yml on every push to main that changes the docs.
+site_name: ops-scripts
+site_description: Prepare and harden servers, run a Proxmox home lab, deploy apps behind Caddy
+site_url: https://owlendev.github.io/ops-scripts/
+repo_url: https://github.com/owlendev/ops-scripts
+repo_name: owlendev/ops-scripts
+edit_uri: edit/main/docs/
+docs_dir: build/docs-src   # made by tools/docs-site.sh (docs/ + README.md as the home page)
+site_dir: build/site
+
+theme:
+  name: material
+  features:
+    - navigation.sections
+    - navigation.top
+    - navigation.footer
+    - navigation.indexes
+    - search.suggest
+    - search.highlight
+    - content.code.copy
+    - toc.follow
+  palette:
+    - media: "(prefers-color-scheme: light)"
+      scheme: default
+      primary: indigo
+      toggle: { icon: material/weather-night, name: Dark mode }
+    - media: "(prefers-color-scheme: dark)"
+      scheme: slate
+      primary: indigo
+      toggle: { icon: material/weather-sunny, name: Light mode }
+  icon:
+    repo: fontawesome/brands/github
+
+markdown_extensions:
+  - admonition
+  - attr_list
+  - tables
+  - toc:
+      permalink: true
+      # GitHub-style anchors, so links like #audit--fix work on GitHub and on the site
+      slugify: !!python/object/apply:pymdownx.slugs.slugify { kwds: { case: lower } }
+  - pymdownx.superfences
+  - pymdownx.highlight
+  - pymdownx.inlinehilite
+  - pymdownx.tasklist: { custom_checkbox: true }
+
+# Same order as the README's docs table.
+nav:
+  - Home: index.md
+  - Which command do I use?: commands.md
+  - Servers:
+      - Getting started: getting-started.md
+      - The ops terminal UI: ops-ui.md
+      - Configuration: configuration.md
+      - Modules and tools: modules.md
+      - Tailscale: tailscale.md
+      - Security notes and audit: security.md
+      - Secrets and keys: secrets.md
+  - Home lab:
+      - Home lab on Proxmox: homelab/README.md
+      - Apps (ops-app): homelab/apps.md
+      - How ops-app and Caddy work: homelab/how-it-works.md
+      - Walkthrough: homelab/walkthrough.md
+  - More:
+      - Troubleshooting: troubleshooting.md
+      - Developing ops-scripts: development.md
+      - Fixes and ideas: ideas.md
+
+# Broken links and anchors fail the build (tools/docs-site.sh uses --strict).
+validation:
+  links:
+    anchors: warn
