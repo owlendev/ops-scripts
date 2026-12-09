@@ -20,7 +20,6 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/huh"
-	"github.com/charmbracelet/lipgloss"
 )
 
 func isProxmox() bool {
@@ -124,7 +123,9 @@ type pveMachine struct {
 	ID, Name, Kind, IP, Recipe, User string
 	AppsDomain                       string `json:"apps_domain"`
 	Done, AdGuard                    bool
-	AppProxy                         bool `json:"app_proxy"`
+	AppProxy                         bool   `json:"app_proxy"`
+	State                            string // running, stopped... or deleted (gone from Proxmox)
+	SyncFrom                         string `json:"sync_from"` // a second AdGuard: the first one's address
 }
 type pveInfo struct {
 	Node       string
@@ -134,6 +135,7 @@ type pveInfo struct {
 	StorageVM  []pveStorage `json:"storage_vm"`
 	SSHKeys    []string     `json:"ssh_keys"`
 	Machines   []pveMachine `json:"machines"`
+	Gone       []pveMachine `json:"gone"` // deleted in Proxmox, still remembered here
 }
 
 func loadPveInfo(repo *Repo) (*pveInfo, error) {
@@ -152,9 +154,10 @@ func loadPveInfo(repo *Repo) (*pveInfo, error) {
 	return &info, nil
 }
 
+// adguardIP is the first AdGuard machine (not a second one that copies it).
 func (in *pveInfo) adguardIP() string {
 	for _, m := range in.Machines {
-		if m.AdGuard && m.Done {
+		if m.AdGuard && m.Done && (m.SyncFrom == "" || m.SyncFrom == "off") {
 			return strings.Split(m.IP, "/")[0]
 		}
 	}
@@ -562,6 +565,13 @@ func (p *pveForm) review() string {
 	}
 	if p.r.uses("adguard") {
 		for _, m := range p.info.Machines {
+			if m.AdGuard && m.Done && (m.SyncFrom == "" || m.SyncFrom == "off") {
+				steps = append(steps, "Make it a second DNS server: it copies the settings of "+m.Name+" ("+
+					strings.Split(m.IP, "/")[0]+") every 10 minutes")
+				break
+			}
+		}
+		for _, m := range p.info.Machines {
 			if m.AppProxy && m.Done && *p.asks["ADGUARD_REWRITES"] == "" {
 				steps = append(steps, "Add *."+m.AppsDomain+" → "+strings.Split(m.IP, "/")[0]+" (your "+m.Name+" machine) to AdGuard")
 			}
@@ -644,15 +654,145 @@ func (p *pveForm) View() string {
 	return "\n" + lipglossIndent(p.form.View(), 2)
 }
 
-// --- Machines list ---------------------------------------------------------------------
+// --- Machines: list, update, remove ------------------------------------------------------
 
-func newPveMachines(repo *Repo) page {
-	out, err := exec.Command("bash", repo.path("proxmox", "new-machine.sh"), "--list").CombinedOutput()
-	text := strings.TrimRight(string(out), "\n")
-	if err != nil && text == "" {
-		text = err.Error()
+type pveMachinesPage struct {
+	repo   *Repo
+	info   *pveInfo
+	all    []pveMachine // existing ones, then the ones gone from Proxmox
+	cursor int
+	w, h   int
+}
+
+func newPveMachines(repo *Repo) (page, error) {
+	info, err := loadPveInfo(repo)
+	if err != nil {
+		return nil, err
 	}
-	return newMessage("Machines made by ops on this Proxmox",
-		lipgloss.NewStyle().Render(text)+"\n\n"+sMuted.Render(
-			"Unfinished ones can be finished from New machine. Settings live in /etc/ops-scripts/machines/ on this host."))
+	p := &pveMachinesPage{repo: repo, info: info}
+	p.all = append(append(p.all, info.Machines...), info.Gone...)
+	return p, nil
+}
+
+func (p *pveMachinesPage) Init() tea.Cmd    { return nil }
+func (p *pveMachinesPage) SetSize(w, h int) { p.w, p.h = w, h }
+func (p *pveMachinesPage) Help() string {
+	if len(p.all) == 0 {
+		return help("esc", "back")
+	}
+	return help("↑/↓", "move", "enter", "update or remove", "esc", "back")
+}
+
+func (p *pveMachinesPage) Update(msg tea.Msg) (page, tea.Cmd) {
+	k, ok := msg.(tea.KeyMsg)
+	if !ok {
+		return p, nil
+	}
+	switch k.String() {
+	case "up", "k":
+		p.cursor = max(p.cursor-1, 0)
+	case "down", "j", "tab":
+		p.cursor = min(p.cursor+1, max(len(p.all)-1, 0))
+	case "esc", "q":
+		return p, pop(nil)
+	case "enter":
+		if len(p.all) > 0 {
+			return p, push(p.actions(p.all[p.cursor]))
+		}
+	}
+	return p, nil
+}
+
+// script runs new-machine.sh with args; afterwards Esc leads back to the menu.
+func (p *pveMachinesPage) script(title string, args ...string) tea.Cmd {
+	st := step{Args: append([]string{"bash", p.repo.path("proxmox", "new-machine.sh")}, args...), Env: os.Environ()}
+	return tea.Sequence(pop(nil), push(newRun(title, []step{st}, nil)))
+}
+
+func (p *pveMachinesPage) actions(m pveMachine) page {
+	var opts []huh.Option[string]
+	switch {
+	case m.State == "deleted":
+		opts = append(opts, huh.NewOption("Forget it: it's gone from Proxmox (its AdGuard name goes too)", "forget"))
+	case !m.Done:
+		opts = append(opts, huh.NewOption("Finish it: it stopped halfway when it was made", "update"),
+			huh.NewOption("Delete it, with its disks", "delete"))
+	default:
+		opts = append(opts, huh.NewOption("Update it: copy this ops-scripts in and re-run its setup", "update"),
+			huh.NewOption("Delete it, with its disks", "delete"))
+	}
+	opts = append(opts, huh.NewOption("Nothing, go back", ""))
+	return newChoice(fmt.Sprintf("%s (ID %s, %s)", m.Name, m.ID, strings.Split(m.IP, "/")[0]), opts, func(a string) tea.Cmd {
+		switch a {
+		case "update":
+			return p.script("Update "+m.Name+" (ID "+m.ID+")", "--refresh", m.ID)
+		case "forget":
+			return p.script("Forget "+m.Name+" (ID "+m.ID+")", "--remove", m.ID)
+		case "delete":
+			return push(p.confirmDelete(m))
+		}
+		return nil
+	})
+}
+
+func (p *pveMachinesPage) confirmDelete(m pveMachine) page {
+	var typed string
+	what := []string{"This shuts " + m.Name + " down and deletes it from Proxmox, with its disks. It can't be undone."}
+	if m.AppProxy {
+		what = append(what, "Its apps and their data go with it, and *."+m.AppsDomain+" is taken out of AdGuard.",
+			"Data on a separate disk or mount (e.g. /srv/data from the host) is not deleted.")
+	}
+	if m.AdGuard {
+		what = append(what, "Devices using "+strings.Split(m.IP, "/")[0]+" for DNS need another DNS server (your router's DHCP setting).")
+	}
+	f := huh.NewForm(huh.NewGroup(
+		huh.NewNote().Title("Delete "+m.Name+" (ID "+m.ID+")").Description(strings.Join(what, "\n")),
+		huh.NewInput().Title("Type the machine's name to delete it").Value(&typed).Validate(func(v string) error {
+			if strings.TrimSpace(v) != m.Name {
+				return fmt.Errorf("type %s exactly, or press esc to keep it", m.Name)
+			}
+			return nil
+		}),
+	))
+	return newFormPage(f, 100, help("enter", "delete", "esc", "keep it"), func() tea.Cmd {
+		return p.script("Delete "+m.Name+" (ID "+m.ID+")", "--remove", m.ID, "--destroy")
+	})
+}
+
+func (p *pveMachinesPage) View() string {
+	var b strings.Builder
+	b.WriteString("\n  " + sTitle.Render("Machines made by ops on this Proxmox") + "\n\n")
+	if len(p.all) == 0 {
+		b.WriteString("  No machines made by ops-scripts yet. Make one from New machine.\n")
+		return b.String()
+	}
+	b.WriteString(sMuted.Render(fmt.Sprintf("    %-6s %-12s %-4s %-8s %-16s %-18s %s", "ID", "NAME", "KIND", "RECIPE", "IP", "STATE", "LOG IN")) + "\n")
+	for i, m := range p.all {
+		ip := strings.Split(m.IP, "/")[0]
+		state := m.State
+		if state != "deleted" && !m.Done {
+			state += ", unfinished"
+		}
+		login := "ssh " + m.User + "@" + ip
+		if m.Kind == "lxc" {
+			login += "  or: pct enter " + m.ID
+		}
+		if state == "deleted" {
+			login = ""
+		}
+		line := fmt.Sprintf("%-6s %-12s %-4s %-8s %-16s %-18s %s", m.ID, m.Name, m.Kind, m.Recipe, ip, state, login)
+		bar := "  "
+		switch {
+		case i == p.cursor:
+			bar, line = " "+sSelBar.String(), sAcc.Bold(true).Render(line)
+		case state == "deleted":
+			line = sMuted.Render(line)
+		case strings.Contains(state, "unfinished"):
+			line = sYel.Render(line)
+		}
+		b.WriteString(bar + " " + line + "\n")
+	}
+	b.WriteString("\n  " + sMuted.Render("Enter: update it (after a git pull here), finish it, or delete it. "+
+		"Settings live in /etc/ops-scripts/machines/ on this host."))
+	return b.String()
 }

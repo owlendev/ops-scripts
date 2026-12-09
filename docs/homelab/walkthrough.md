@@ -48,7 +48,7 @@ STC router → LAN → DHCP:
 | DHCP Start | `192.168.1.150` | `.2`–`.149` become yours for servers |
 | DHCP End | `192.168.1.254` | ~100 addresses for phones and laptops |
 | Primary DNS | empty for now (later `192.168.1.2`) | see step 4 |
-| Secondary DNS | **empty, always** | a second server like 8.8.8.8 gets used at random: ads come back and `home.internal` names fail |
+| Secondary DNS | **empty**, or a second AdGuard machine | a second server like 8.8.8.8 gets used at random: ads come back and `home.internal` names fail. A second AdGuard that copies the first is fine ([second DNS server](README.md#2-create-the-machines)) |
 
 Our plan for fixed addresses: `.2` AdGuard, `.3`/`.4` the Linksys APs (optional),
 `.50` apps VM, `.100` Proxmox.
@@ -248,6 +248,8 @@ Only the apps VM runs Tailscale, as a **subnet router** for exactly two addresse
 4. login.tailscale.com → Machines → `apps` → ⋯ → **Edit route settings** (approve both)
    and **Disable key expiry**. DNS → Add nameserver → Custom `192.168.1.2` →
    **Restrict to domain** `home.internal`.
+   (Now also automatic: `TAILSCALE_SPLIT_DNS="home.internal=192.168.1.2"` in
+   `apps.env`, and `TAILSCALE_API_KEY=tskey-api-…` in front of step 2's command.)
 
 **Devices:** install Tailscale and sign in (Linux: `sudo tailscale up --accept-routes`),
 plus the certificate. Family: **invite them as users**; "Share machine" doesn't include
@@ -331,6 +333,7 @@ Chat and kanban: Nextcloud → Apps → **Talk** and **Deck**, same accounts.
 | apps | `sudo ops-app backups` | list app backups |
 | Proxmox | `proxmox/new-machine.sh --list` | machines made by ops |
 | Proxmox | `proxmox/new-machine.sh --refresh 101` | new ops-scripts into a machine |
+| Proxmox | `proxmox/new-machine.sh --remove 101 --destroy` | delete a machine (+ its AdGuard name) |
 | laptop | `ssh apps` / `ssh dns` | log in |
 
 ## 12. When something breaks

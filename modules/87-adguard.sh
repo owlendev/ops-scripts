@@ -3,15 +3,18 @@
 # Installs the latest release (checksum verified), sets it up without the web wizard,
 # and adds ADGUARD_REWRITES, e.g. "*.home.internal=192.168.1.50" (the apps VM).
 # Its own box on purpose: if the apps VM is down, your whole network still has DNS.
+# With ADGUARD_SYNC_FROM it's a second DNS server that copies the first one's settings.
 set -euo pipefail
 # shellcheck source=../lib/common.sh
 . "$(dirname "$0")/../lib/common.sh"
 require_root; require_supported_os; load_config
-ensure_packages curl jq ca-certificates
+ensure_packages curl jq ca-certificates bind9-dnsutils
 
 DIR=/opt/AdGuardHome
 BIN="$DIR/AdGuardHome"
 CREDS=/root/adguard-admin.txt
+REWRITES_STATE=/var/lib/ops-scripts/adguard-rewrites   # what this module added (checks/audit.sh reads it)
+SYNC_DIR=/opt/adguardhome-sync
 
 # --- Install -------------------------------------------------------------------
 if [[ ! -x "$BIN" ]]; then
@@ -86,11 +89,29 @@ for _ in $(seq 1 20); do api GET status >/dev/null 2>&1 && break; sleep 1; done
 api GET status >/dev/null || die "Can't log in to AdGuard's API (wrong ADGUARD_USER/ADGUARD_PASSWORD?)"
 
 # --- Local names --------------------------------------------------------------------
+# Adds ADGUARD_REWRITES, and takes away rewrites this module added before that are no
+# longer listed (it never touches ones you made in the web UI). ADGUARD_DROP, set by
+# proxmox/new-machine.sh when a machine is removed, takes away exact name=ip pairs.
 have="$(api GET rewrite/list)"
+has_rewrite() { jq -e --arg d "$1" --arg a "$2" 'any(.[]; .domain == $d and .answer == $a)' <<< "$have" >/dev/null; }
 for pair in $ADGUARD_REWRITES; do
   [[ "$pair" == *=* ]] || die "ADGUARD_REWRITES entry '$pair' must look like name=ip"
+done
+gone=" ${ADGUARD_DROP:-} "
+if [[ -f "$REWRITES_STATE" ]]; then
+  while IFS= read -r pair; do gone+="$pair "; done < "$REWRITES_STATE"
+fi
+for pair in $gone; do
+  [[ "$pair" == *=* && " $ADGUARD_REWRITES " != *" $pair "* ]] || continue
   d="${pair%%=*}" a="${pair#*=}"
-  if jq -e --arg d "$d" --arg a "$a" 'any(.[]; .domain == $d and .answer == $a)' <<< "$have" >/dev/null; then
+  if has_rewrite "$d" "$a"; then
+    api POST rewrite/delete "$(jq -nc --arg d "$d" --arg a "$a" '{domain: $d, answer: $a}')" >/dev/null
+    ok "Rewrite $d -> $a (removed: no longer listed)"
+  fi
+done
+for pair in $ADGUARD_REWRITES; do
+  d="${pair%%=*}" a="${pair#*=}"
+  if has_rewrite "$d" "$a"; then
     ok "Rewrite $d -> $a"
     continue
   fi
@@ -101,6 +122,8 @@ for pair in $ADGUARD_REWRITES; do
   api POST rewrite/add "$(jq -nc --arg d "$d" --arg a "$a" '{domain: $d, answer: $a}')" >/dev/null
   ok "Rewrite $d -> $a (added)"
 done
+mkdir -p "$(dirname "$REWRITES_STATE")"
+for pair in $ADGUARD_REWRITES; do echo "$pair"; done > "$REWRITES_STATE"
 
 # --- Upstreams ------------------------------------------------------------------
 if [[ -n "$ADGUARD_UPSTREAMS" ]]; then
@@ -109,9 +132,100 @@ if [[ -n "$ADGUARD_UPSTREAMS" ]]; then
   ok "Upstream DNS: $ADGUARD_UPSTREAMS"
 fi
 
+# --- Second DNS server: copy the first one's settings -------------------------------
+# adguardhome-sync, every 10 minutes: filters, rewrites, upstreams, clients and so on,
+# from ADGUARD_SYNC_FROM to this one. Logins and DHCP are not copied.
+rc=0
+sync_from="$ADGUARD_SYNC_FROM"; [[ "$sync_from" == off ]] && sync_from=""
+if [[ -n "$sync_from" ]]; then
+  origin="$sync_from"; [[ "$origin" == http*://* ]] || origin="http://$origin"
+  # The first server's password: given now, kept from last time, or this one's own.
+  sync_pw="$ADGUARD_SYNC_PASSWORD"
+  if [[ -z "$sync_pw" && -r "$SYNC_DIR/origin.env" ]]; then
+    sync_pw="$(awk -F= '$1 == "ORIGIN_PASSWORD" { sub(/^[^=]*=/, ""); print }' "$SYNC_DIR/origin.env")"
+  fi
+  [[ -n "$sync_pw" ]] || sync_pw="$ADGUARD_PASSWORD"
+  if ! curl -fsS -o /dev/null --max-time 5 -u "$ADGUARD_SYNC_USER:$sync_pw" "$origin/control/status" 2>/dev/null; then
+    warn "Can't log in to the first AdGuard at $origin, so this one doesn't copy its settings yet."
+    hint "Put its web UI password in ADGUARD_SYNC_PASSWORD in /opt/ops-scripts/clients/$(hostname -s).env, then: sudo /opt/ops-scripts/bootstrap.sh -c /opt/ops-scripts/clients/$(hostname -s).env --only adguard"
+    rc=3
+  else
+    if [[ ! -x "$SYNC_DIR/adguardhome-sync" ]]; then
+      case "$(uname -m)" in
+        x86_64) arch=amd64 ;; aarch64|arm64) arch=arm64 ;; armv7l) arch=armv7 ;;
+        *) die "No adguardhome-sync build for CPU $(uname -m)" ;;
+      esac
+      rel="$(gh_latest_release bakito/adguardhome-sync)"
+      ver="$(jq -r .tag_name <<< "$rel")"
+      stmp="$(mktemp -d)"
+      gh_download_asset "$rel" "adguardhome-sync_${ver#v}_linux_${arch}.tar.gz" "$stmp/sync.tar.gz"
+      tar -xzf "$stmp/sync.tar.gz" -C "$stmp"
+      install -d -m 700 "$SYNC_DIR"
+      install -m 0755 "$stmp/adguardhome-sync" "$SYNC_DIR/adguardhome-sync"
+      rm -rf "$stmp"
+      ok "adguardhome-sync $ver installed"
+    fi
+    install -d -m 700 "$SYNC_DIR"
+    yq() { jq -Rn --arg v "$1" '$v'; }   # a JSON string is a valid YAML string
+    # The origin's password is kept on its own, so later re-runs don't need it again.
+    printf 'ORIGIN_PASSWORD=%s\n' "$sync_pw" | write_if_changed "$SYNC_DIR/origin.env" 0600 || true
+    sync_changed=0
+    write_if_changed "$SYNC_DIR/adguardhome-sync.yaml" 0600 <<EOF && sync_changed=1 || true
+# Managed by ops-scripts (modules/87-adguard.sh): copies $origin's settings here.
+cron: "*/10 * * * *"
+runOnStart: true
+continueOnError: true
+origin:
+  url: $(yq "$origin")
+  username: $(yq "$ADGUARD_SYNC_USER")
+  password: $(yq "$sync_pw")
+replica:
+  url: "http://127.0.0.1"
+  username: $(yq "$ADGUARD_USER")
+  password: $(yq "$ADGUARD_PASSWORD")
+api:
+  port: 0
+features:
+  dhcp:
+    serverConfig: false
+    staticLeases: false
+  theme: false
+  tlsConfig: false
+EOF
+    write_if_changed /etc/systemd/system/adguardhome-sync.service 0644 <<EOF && sync_changed=1 || true
+# Managed by ops-scripts (modules/87-adguard.sh)
+[Unit]
+Description=Copy AdGuard Home settings from $origin
+After=network-online.target AdGuardHome.service
+Wants=network-online.target
+
+[Service]
+ExecStart=$SYNC_DIR/adguardhome-sync --config $SYNC_DIR/adguardhome-sync.yaml run
+Restart=on-failure
+RestartSec=30
+
+[Install]
+WantedBy=multi-user.target
+EOF
+    systemctl daemon-reload
+    systemctl enable adguardhome-sync >/dev/null 2>&1
+    if (( sync_changed )) || ! systemctl is-active --quiet adguardhome-sync; then systemctl restart adguardhome-sync; fi
+    ok "Copies the settings of $origin every 10 minutes (log: journalctl -u adguardhome-sync)"
+  fi
+elif [[ "$ADGUARD_SYNC_FROM" == off && -f /etc/systemd/system/adguardhome-sync.service ]]; then
+  systemctl disable --now adguardhome-sync >/dev/null 2>&1 || true
+  rm -f /etc/systemd/system/adguardhome-sync.service
+  systemctl daemon-reload
+  ok "No longer copies settings from another AdGuard (ADGUARD_SYNC_FROM=off)"
+fi
+
 ip="$(hostname -I | awk '{print $1}')"
 ok "DNS server: $ip   web UI: http://$ip/"
-info "Router: set the DHCP DNS server to $ip, so every device uses it."
+if [[ -n "$sync_from" ]]; then
+  info "Router: add $ip as the SECOND DHCP DNS server, after ${sync_from#*://}, so devices fall back to it."
+else
+  info "Router: set the DHCP DNS server to $ip, so every device uses it."
+fi
 first="${ADGUARD_REWRITES%% *}"; first="${first%%=*}"
 [[ -n "$first" ]] && info "Test from any machine:  dig +short ${first/\*/test} @$ip"
-exit 0
+exit "$rc"

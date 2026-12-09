@@ -9,6 +9,9 @@
 #   proxmox/new-machine.sh --refresh 101    # after git pull here: give it the new
 #                                                # ops-scripts and re-run its setup
 #                                                # (keeps its clients/<name>.env)
+#   proxmox/new-machine.sh --remove 101     # forget one deleted in Proxmox, and take its
+#                                                # names out of AdGuard
+#   proxmox/new-machine.sh --remove 101 --destroy   # delete it too, with its disks
 #   proxmox/new-machine.sh --list           # machines made by ops-scripts
 #   proxmox/new-machine.sh --info           # facts the UI needs (JSON)
 #
@@ -27,10 +30,10 @@ NODE="$(hostname -s)"
 export LC_ALL=C.UTF-8
 
 ID="" RECIPE="" NAME="" IP="" GW="" DNS="" BRIDGE="vmbr0" STORAGE="" ADMIN="" SSHKEY=""
-CORES="" MEMORY="" DISK="" RESUME="" MODE=create
+CORES="" MEMORY="" DISK="" RESUME="" MODE=create DESTROY=0
 SETS=()
 
-usage() { sed -n '2,15p' "$0" | sed 's/^# \{0,1\}//'; }
+usage() { sed -n '2,18p' "$0" | sed 's/^# \{0,1\}//'; }
 
 # --- Output: steps, explanations, failures with a fix ------------------------------
 STEP=""
@@ -101,6 +104,115 @@ guest_put() {
   fi
 }
 
+# --- AdGuard names for an apps machine ---------------------------------------------------
+# adguard_rewrite add|drop DOMAIN IP: in every finished AdGuard machine, point *.DOMAIN at
+# IP (add) or take exactly *.DOMAIN=IP away (drop). Changes only the ADGUARD_REWRITES line
+# of its settings, here and inside it (keeping anything changed there), then runs its
+# adguard module. Returns 1 if there was no AdGuard machine to change.
+adguard_rewrite() {
+  local mode="$1" domain="$2" me="$3" f did dkind dname cur new re changed=1
+  local entry="*.$domain=$me"
+  if [[ "$mode" == add ]]; then re="^\*\.${domain//./\\.}="; else re="^\*\.${domain//./\\.}=${me//./\\.}\$"; fi
+  for f in $(machine_files); do
+    [[ "$f" == "${CONF:-}" ]] && continue
+    has_feature "$f" ADGUARD || continue
+    [[ "$(mget "$f" PVE_DONE)" == yes ]] || continue
+    did="$(mget "$f" PVE_ID)"; dkind="$(mget "$f" PVE_KIND)"; dname="$(mget "$f" PVE_NAME)"
+    [[ "$(guest_status "$did" "$dkind")" == running ]] || { warn "AdGuard machine $dname ($did) isn't running; skipped"; continue; }
+    if [[ "$mode" == add ]]; then why "Adding $entry to AdGuard on '$dname', so every device finds your apps by name."
+    else why "Taking $entry out of AdGuard on '$dname'."; fi
+    cur="$(mget "$f" ADGUARD_REWRITES)"
+    new="$(tr ' ' '\n' <<< "$cur" | { grep -v -e "$re" -e '^$' || true; } | tr '\n' ' ')"
+    [[ "$mode" == add ]] && new+="$entry"
+    sed -i '/^ADGUARD_REWRITES=/d' "$f"; printf "ADGUARD_REWRITES='%s'\n" "${new% }" >> "$f"
+    # Only a machine without its own settings file yet gets the host's copy.
+    ( ID="$did"; KIND="$dkind"; IP="$(mget "$f" PVE_IP)"; ADMIN="$(mget "$f" ADMIN_USER)"
+      cf="$(printf '%q' "/opt/ops-scripts/clients/$dname.env")"; dq="$(printf '%q' "$dname")"
+      eq="$(printf '%q' "$entry")"; rq="$(printf '%q' "$re")"
+      drop=""; [[ "$mode" == drop ]] && drop="ADGUARD_DROP=$eq"
+      guest_put "$f" /root/ops-machine.env &&
+      guest_sh "set -e; f=$cf
+        if [ -f \$f ]; then
+          cur=\$( set +u; set -a; . \$f >/dev/null 2>&1; printf '%s' \"\${ADGUARD_REWRITES:-}\" )
+          new=\$(printf '%s' \"\$cur\" | tr ' ' '\\n' | { grep -v -e $rq -e '^\$' || true; } | tr '\\n' ' ')
+          [ $mode = add ] && new=\"\$new\"$eq
+          sed -i '/^ADGUARD_REWRITES=/d' \$f; printf \"ADGUARD_REWRITES='%s'\\n\" \"\${new% }\" >> \$f
+        elif [ $mode = add ]; then
+          grep -v '^PVE_' /root/ops-machine.env > \$f
+        else
+          rm -f /root/ops-machine.env; exit 0
+        fi
+        rm -f /root/ops-machine.env; chmod 600 \$f
+        cd /opt/ops-scripts && $drop bash bootstrap.sh -c clients/$dq.env --only adguard" ) && changed=0 ||
+    { warn "Couldn't update AdGuard on $dname"
+      if [[ "$mode" == add ]]; then hint "Add it by hand: AdGuard web UI → Filters → DNS rewrites → Add: *.$domain → $me"
+      else hint "Remove it by hand: AdGuard web UI → Filters → DNS rewrites → delete *.$domain → $me"; fi; }
+  done
+  return "$changed"
+}
+
+# --- Tailscale in an LXC: pass the host's /dev/net/tun in ---------------------------------
+has_tun() { grep -q '^lxc.mount.entry: /dev/net/tun ' "/etc/pve/lxc/$ID.conf" 2>/dev/null; }
+add_tun() { # returns 1 if it was there already
+  local f="/etc/pve/lxc/$ID.conf" tmp
+  has_tun && return 1
+  tmp="$(mktemp)"
+  # Into the main section: before the first [snapshot] section, if there is one.
+  awk -v add='lxc.cgroup2.devices.allow: c 10:200 rwm\nlxc.mount.entry: /dev/net/tun dev/net/tun none bind,create=file' \
+    '!done && /^\[/ { print add; done = 1 } { print } END { if (!done) print add }' "$f" > "$tmp"
+  cat "$tmp" > "$f"
+  rm -f "$tmp"
+}
+
+# Wait until an LXC reaches the internet (after a start or reboot).
+lxc_wait_online() {
+  for _ in $(seq 1 60); do pct exec "$ID" -- getent hosts deb.debian.org >/dev/null 2>&1 && return 0; sleep 2; done
+  return 1
+}
+
+# --- Remove a machine ---------------------------------------------------------------------
+cmd_remove() {
+  need_pve
+  ID="$RESUME"; CONF="$STATE/$ID.env"
+  [[ "$ID" =~ ^[0-9]+$ && -f "$CONF" ]] || fail "No machine $ID made by ops-scripts" "See them with: $0 --list"
+  NAME="$(mget "$CONF" PVE_NAME)"; KIND="$(mget "$CONF" PVE_KIND)"; IP="$(mget "$CONF" PVE_IP)"
+  step "Remove $NAME (ID $ID)"
+  if guest_exists "$ID"; then
+    (( DESTROY )) || fail "$NAME (ID $ID) still exists in Proxmox" \
+      "To delete it with its disks: $0 --remove $ID --destroy (in ops: Machines → $NAME → Delete). To keep it and only stop ops from listing it, delete $CONF"
+    why "Shutting it down, then deleting it and its disks. This can't be undone."
+    if [[ "$KIND" == lxc ]]; then
+      pct shutdown "$ID" --timeout 60 >/dev/null 2>&1 || pct stop "$ID" >/dev/null 2>&1 || true
+      out="$(pct destroy "$ID" --purge 1 --destroy-unreferenced-disks 1 2>&1)" ||
+        fail "Proxmox couldn't delete container $ID: $(tail -1 <<< "$out")" "Look in Proxmox → $ID → Task history, or delete it there (More → Remove)"
+    else
+      qm shutdown "$ID" --timeout 60 >/dev/null 2>&1 || qm stop "$ID" >/dev/null 2>&1 || true
+      out="$(qm destroy "$ID" --purge 1 --destroy-unreferenced-disks 1 2>&1)" ||
+        fail "Proxmox couldn't delete VM $ID: $(tail -1 <<< "$out")" "Look in Proxmox → $ID → Task history, or delete it there (More → Remove)"
+    fi
+    ok "Deleted $(kind_word) $ID from Proxmox"
+  else
+    why "It's already gone from Proxmox; forgetting it here."
+  fi
+  if has_feature "$CONF" APP_PROXY; then
+    step "Take its names out of AdGuard"
+    domain="$(mget "$CONF" APPS_DOMAIN)"
+    if adguard_rewrite drop "$domain" "${IP%/*}"; then ok "*.$domain → ${IP%/*} removed from AdGuard"
+    else info "No AdGuard machine to change."; fi
+  fi
+  if has_feature "$CONF" ADGUARD; then
+    for f in $(machine_files); do
+      [[ "$f" != "$CONF" && "$(mget "$f" ADGUARD_SYNC_FROM)" == "${IP%/*}" ]] || continue
+      warn "AdGuard machine $(mget "$f" PVE_NAME) copied its settings from this one; it keeps its last copy and stops getting new ones."
+      hint "Make it the main one: in it, set ADGUARD_SYNC_FROM=off in /opt/ops-scripts/clients/$(mget "$f" PVE_NAME).env and run its adguard module (or ops → Machines → it → Update)"
+    done
+    warn "Devices and machines that use ${IP%/*} for DNS need another DNS server now (your router's DHCP setting)."
+  fi
+  rm -f -- "${STATE:?}/${ID:?}.env" "${STATE:?}/${ID:?}.known_hosts"
+  FAILED_CLEANLY=1
+  ok "$NAME (ID $ID) removed"
+}
+
 # --- Facts for the UI ------------------------------------------------------------------
 cmd_info() {
   need_pve
@@ -111,22 +223,30 @@ cmd_info() {
   images="$(pvejson "/nodes/$NODE/storage" --content images --enabled 1 | jq -c '[.[] | {name: .storage, free: (.avail // 0)}]')"
   keys="$( { cat /root/.ssh/authorized_keys 2>/dev/null || true; } | { grep -E '^(ssh-|ecdsa-|sk-)' || true; } |
            { grep -vE " root@$NODE\$| root@[a-z0-9-]+\$" || true; } | jq -R . | jq -sc .)"
-  machines="[]"
+  machines="[]" gone="[]"
   for f in $(machine_files); do
+    state="$(guest_status "$(mget "$f" PVE_ID)" "$(mget "$f" PVE_KIND)")"
     # Deleted from Proxmox (e.g. pct destroy): its name and IP are free again.
-    [[ -n "$(guest_status "$(mget "$f" PVE_ID)" "$(mget "$f" PVE_KIND)")" ]] || continue
+    if [[ -z "$state" ]]; then
+      gone="$(jq -c --arg id "$(mget "$f" PVE_ID)" --arg name "$(mget "$f" PVE_NAME)" --arg kind "$(mget "$f" PVE_KIND)" \
+        --arg ip "$(mget "$f" PVE_IP)" --arg recipe "$(mget "$f" PVE_RECIPE)" \
+        '. + [{id: $id, name: $name, kind: $kind, ip: $ip, recipe: $recipe, state: "deleted"}]' <<< "$gone")"
+      continue
+    fi
     machines="$(jq -c --arg id "$(mget "$f" PVE_ID)" --arg name "$(mget "$f" PVE_NAME)" --arg kind "$(mget "$f" PVE_KIND)" \
       --arg ip "$(mget "$f" PVE_IP)" --arg recipe "$(mget "$f" PVE_RECIPE)" --arg user "$(mget "$f" ADMIN_USER)" \
-      --arg domain "$(mget "$f" APPS_DOMAIN)" --arg done "$(mget "$f" PVE_DONE)" \
+      --arg domain "$(mget "$f" APPS_DOMAIN)" --arg done "$(mget "$f" PVE_DONE)" --arg state "$state" \
+      --arg syncfrom "$(mget "$f" ADGUARD_SYNC_FROM)" \
       --argjson adguard "$(has_feature "$f" ADGUARD && echo true || echo false)" \
       --argjson proxy "$(has_feature "$f" APP_PROXY && echo true || echo false)" \
       '. + [{id: $id, name: $name, kind: $kind, ip: $ip, recipe: $recipe, user: $user, apps_domain: $domain,
-             done: ($done == "yes"), adguard: $adguard, app_proxy: $proxy}]' <<< "$machines")"
+             done: ($done == "yes"), adguard: $adguard, app_proxy: $proxy, state: $state,
+             sync_from: $syncfrom}]' <<< "$machines")"
   done
   jq -n --arg node "$NODE" --arg nextid "$nextid" --argjson bridges "${bridges:-[]}" \
     --argjson rootdir "${rootdir:-[]}" --argjson images "${images:-[]}" --argjson keys "${keys:-[]}" \
-    --argjson machines "$machines" \
-    '{node: $node, nextid: $nextid, bridges: $bridges, storage_lxc: $rootdir, storage_vm: $images, ssh_keys: $keys, machines: $machines}'
+    --argjson machines "$machines" --argjson gone "$gone" \
+    '{node: $node, nextid: $nextid, bridges: $bridges, storage_lxc: $rootdir, storage_vm: $images, ssh_keys: $keys, machines: $machines, gone: $gone}'
 }
 
 cmd_list() {
@@ -141,7 +261,7 @@ cmd_list() {
     [[ "$(mget "$f" PVE_DONE)" == yes || "$state" == deleted ]] || state="$state, unfinished"
     printf '%-6s %-12s %-4s %-8s %-16s %-10s %s\n' "$id" "$(mget "$f" PVE_NAME)" "$kind" "$(mget "$f" PVE_RECIPE)" \
       "${ip%/*}" "$state" "ssh $user@${ip%/*}$([[ $kind == lxc ]] && echo "   or: pct enter $id")"
-    if [[ "$state" == deleted ]]; then why "(gone from Proxmox; forget it with: rm $f)"; fi
+    if [[ "$state" == deleted ]]; then why "(gone from Proxmox; forget it: $0 --remove $id)"; fi
     if [[ "$state" == *unfinished* ]]; then why "(stopped halfway; finish it: $0 --resume $id)"; fi
   done
   (( any )) || echo "No machines made by ops-scripts yet. Make one: ops → New machine, or: $0 --help"
@@ -165,6 +285,8 @@ while [[ $# -gt 0 ]]; do
     --disk)    DISK="${2:-}"; shift 2 ;;
     --set)     SETS+=("${2:-}"); shift 2 ;;
     --resume|--refresh) RESUME="${2:-}"; MODE=resume; shift 2 ;;
+    --remove)  RESUME="${2:-}"; MODE=remove; shift 2 ;;
+    --destroy) DESTROY=1; shift ;;
     --list)    MODE=list; shift ;;
     --info)    MODE=info; shift ;;
     -h|--help) usage; exit 0 ;;
@@ -174,6 +296,7 @@ done
 case "$MODE" in
   info) cmd_info; exit 0 ;;
   list) cmd_list; exit 0 ;;
+  remove) cmd_remove; exit 0 ;;
 esac
 
 need_pve
@@ -323,6 +446,17 @@ if [[ "$MODE" == create ]]; then
       why "Local names from your existing apps machine(s):${rw}"
     fi
   fi
+  # A second AdGuard machine copies the first one's settings, so either can answer.
+  if has_feature "$CONF" ADGUARD && [[ -z "$(mget "$CONF" ADGUARD_SYNC_FROM)" ]]; then
+    for f in $(machine_files); do
+      [[ "$f" == "$CONF" ]] && continue
+      has_feature "$f" ADGUARD && [[ "$(mget "$f" PVE_DONE)" == yes ]] || continue
+      [[ "$(mget "$f" ADGUARD_SYNC_FROM)" =~ ^(|off)$ ]] || continue   # copy the first one, not another copy
+      printf "ADGUARD_SYNC_FROM='%s'\n" "$(mget "$f" PVE_IP | cut -d/ -f1)" >> "$CONF"
+      why "Second DNS server: it copies the settings of $(mget "$f" PVE_NAME) ($(mget "$f" PVE_IP | cut -d/ -f1)) every 10 minutes."
+      break
+    done
+  fi
 
   desc="Made by ops-scripts (recipe: $RECIPE) on $(date -I).
 Log in: ssh $ADMIN@${IP%/*}$([[ $KIND == lxc ]] && echo "  (or on the host: pct enter $ID)" || true)
@@ -354,6 +488,10 @@ Settings: $CONF on the Proxmox host"
     rm -f "$kf"
     (( made )) || fail "No Debian template worked on this Proxmox version" "Update Proxmox (Node → Updates), then retry"
     ok "Container $ID created from $tpl"
+    if has_feature "$CONF" TAILSCALE; then
+      add_tun || true
+      why "Passed the host's /dev/net/tun in: Tailscale needs it inside a container."
+    fi
   else
     why "Debian cloud image, cloud-init for the login user/SSH key/address, QEMU guest agent, serial console,"
     why "starts when Proxmox boots, Proxmox firewall hook on its network card."
@@ -454,6 +592,18 @@ guest_sh "set -e; keep=/root/.ops-clients-keep; rm -rf \$keep
 [[ "$MODE" == resume ]] && why "Kept its own settings file inside (clients/$NAME.env), including anything you changed there."
 ok "ops-scripts is in /opt/ops-scripts"
 
+# Tailscale turned on inside a container (in its own settings file) needs /dev/net/tun.
+if [[ "$KIND" == lxc ]]; then
+  ts="$(guest_sh "cd /opt/ops-scripts && ( set +u; set -a; . config/default.env; . clients/$nq.env; printf '%s' \"\$ENABLE_TAILSCALE\" )" 2>/dev/null || true)"
+  if [[ "$ts" =~ ^(yes|y|true|1|on)$ ]] && add_tun; then
+    step "Pass /dev/net/tun in (for Tailscale)"
+    why "Tailscale needs the host's /dev/net/tun inside the container: added it to /etc/pve/lxc/$ID.conf and restarting it."
+    pct reboot "$ID" >/dev/null 2>&1 || { pct stop "$ID" >/dev/null 2>&1 || true; pct start "$ID" >/dev/null; }
+    lxc_wait_online || fail "The container didn't come back online after the restart" "Look in Proxmox → $ID → Console, then resume"
+    ok "/dev/net/tun passed in"
+  fi
+fi
+
 # =========================================================================================
 step "Set it up inside (modules)"
 # =========================================================================================
@@ -462,6 +612,17 @@ sec="$(mktemp)"; : > "$sec"
 for k in $(secret_keys "$OPS_ROOT/machines/$RECIPE.env"); do
   [[ -n "${!k:-}" ]] && printf "%s=%q\n" "$k" "${!k}" >> "$sec"
 done
+# A second AdGuard needs the first one's web UI password: read the generated one from it.
+sync_from="$(mget "$CONF" ADGUARD_SYNC_FROM)"
+if has_feature "$CONF" ADGUARD && [[ -n "$sync_from" && "$sync_from" != off && -z "${ADGUARD_SYNC_PASSWORD:-}" ]]; then
+  for f in $(machine_files); do
+    [[ "$(mget "$f" PVE_IP | cut -d/ -f1)" == "$sync_from" ]] && has_feature "$f" ADGUARD || continue
+    pw="$( ID="$(mget "$f" PVE_ID)"; KIND="$(mget "$f" PVE_KIND)"; IP="$(mget "$f" PVE_IP)"; ADMIN="$(mget "$f" ADMIN_USER)"
+           guest_sh "awk '/^password:/ { print \$2 }' /root/adguard-admin.txt 2>/dev/null" 2>/dev/null || true )"
+    [[ -n "$pw" ]] && printf "ADGUARD_SYNC_PASSWORD=%q\n" "$pw" >> "$sec"
+    break
+  done
+fi
 guest_put "$sec" /root/.ops-secrets.env >/dev/null 2>&1 || true
 rm -f "$sec"
 rc=0
@@ -481,36 +642,7 @@ if has_feature "$CONF" APP_PROXY; then
   step "Point the app names here (AdGuard)"
   domain="$(mget "$CONF" APPS_DOMAIN)"; me="${IP%/*}"
   linked=0
-  for f in $(machine_files); do
-    [[ "$f" == "$CONF" ]] && continue
-    has_feature "$f" ADGUARD || continue
-    [[ "$(mget "$f" PVE_DONE)" == yes ]] || continue
-    did="$(mget "$f" PVE_ID)"; dkind="$(mget "$f" PVE_KIND)"; dname="$(mget "$f" PVE_NAME)"
-    [[ "$(guest_status "$did" "$dkind")" == running ]] || { warn "AdGuard machine $dname ($did) isn't running; skipped"; continue; }
-    why "Adding *.$domain → $me to AdGuard on '$dname', so every device finds your apps by name."
-    cur="$(mget "$f" ADGUARD_REWRITES)"
-    new="$(tr ' ' '\n' <<< "$cur" | { grep -v -e "^\*\.$domain=" -e '^$' || true; } | tr '\n' ' ')*.$domain=$me"
-    sed -i '/^ADGUARD_REWRITES=/d' "$f"; printf "ADGUARD_REWRITES='%s'\n" "$new" >> "$f"
-    # Inside that machine, change only the ADGUARD_REWRITES line of its own settings file
-    # (keeping rewrites and other settings changed there), then run the adguard module.
-    # Only a machine without that file yet gets the host's copy.
-    ( ID="$did"; KIND="$dkind"; IP="$(mget "$f" PVE_IP)"; ADMIN="$(mget "$f" ADMIN_USER)"
-      cf="$(printf '%q' "/opt/ops-scripts/clients/$dname.env")"; dq="$(printf '%q' "$dname")"
-      entry="$(printf '%q' "*.$domain=$me")"; drop="$(printf '%q' "^\*\.${domain//./\.}=")"
-      guest_put "$f" /root/ops-machine.env &&
-      guest_sh "set -e; f=$cf
-        if [ -f \$f ]; then
-          cur=\$( set +u; set -a; . \$f >/dev/null 2>&1; printf '%s' \"\${ADGUARD_REWRITES:-}\" )
-          new=\$(printf '%s' \"\$cur\" | tr ' ' '\\n' | { grep -v -e $drop -e '^\$' || true; } | tr '\\n' ' ')$entry
-          sed -i '/^ADGUARD_REWRITES=/d' \$f; printf \"ADGUARD_REWRITES='%s'\\n\" \"\$new\" >> \$f
-        else
-          grep -v '^PVE_' /root/ops-machine.env > \$f
-        fi
-        rm -f /root/ops-machine.env; chmod 600 \$f
-        cd /opt/ops-scripts && bash bootstrap.sh -c clients/$dq.env --only adguard" ) && linked=1 ||
-      { warn "Couldn't update AdGuard on $dname"
-        hint "Add it by hand: AdGuard web UI → Filters → DNS rewrites → Add: *.$domain → $me"; }
-  done
+  adguard_rewrite add "$domain" "$me" && linked=1
   if (( linked )); then ok "*.$domain now points here"
   else
     info "No AdGuard machine yet. When you create one (recipe dns), it gets *.$domain → $me automatically."

@@ -26,6 +26,12 @@ Fixes:
   docker-allow P/PROTO  Allow a Docker-published port in UFW, e.g. 443/udp
   nginx-tokens          Hide the nginx version
   tailscale-up          Log in to Tailscale (prints a login URL)
+  proxy-start           Start Caddy, the app proxy
+  proxy-ca              Export Caddy's root certificate to http://ca.<domain>
+  adguard-start         Restart AdGuard Home
+  adguard-rewrites      Put back the AdGuard rewrites ops-scripts set (ADGUARD_REWRITES)
+  adguard-sync-start    Restart adguardhome-sync (second DNS server copying the first)
+  install-dig           Install dig (bind9-dnsutils), used to test DNS answers
   tool NAME...          Install these CLI/dev tools again and check that they work,
                         e.g. tool lazygit herdr
 EOF
@@ -114,6 +120,47 @@ case "$fix" in
     info "Open the URL below on your laptop and approve this server. Waiting..."
     tailscale up
     ok "Tailscale connected: $(tailscale ip -4)"
+    ;;
+  proxy-start|proxy-ca)
+    [[ -f /etc/ops-app.env ]] || die "No app proxy here (/etc/ops-app.env is missing): enable the app-proxy module"
+    apps_dir="$(awk -F= '$1 == "APPS_DIR" { print $2 }' /etc/ops-app.env)"
+    domain="$(awk -F= '$1 == "APPS_DOMAIN" { print $2 }' /etc/ops-app.env)"
+    proxy_dir="${apps_dir:-$APPS_DIR}/_proxy"
+    if [[ "$(docker inspect -f '{{.State.Running}}' caddy 2>/dev/null)" != true ]]; then
+      (cd "$proxy_dir" && docker compose up -d --quiet-pull) || die_fix "Caddy didn't start" "See why: cd $proxy_dir && docker compose logs --tail 30"
+      ok "Caddy started"
+    fi
+    if [[ "$fix" == proxy-ca ]]; then
+      proxy_export_ca "$proxy_dir" "$domain" 20 || die_fix "Caddy has no root certificate yet" "Wait a minute and run this fix again"
+      ok "Root certificate exported: http://ca.$domain"
+    fi
+    ;;
+  adguard-start)
+    systemctl restart AdGuardHome
+    sleep 2
+    systemctl is-active --quiet AdGuardHome || die_fix "AdGuard Home didn't stay up" "See why: journalctl -u AdGuardHome -n 50"
+    ok "AdGuard Home restarted"
+    ;;
+  adguard-sync-start)
+    systemctl restart adguardhome-sync
+    sleep 3
+    systemctl is-active --quiet adguardhome-sync || die_fix "adguardhome-sync didn't stay up" "See why: journalctl -u adguardhome-sync -n 30 (wrong password for the first AdGuard? set ADGUARD_SYNC_PASSWORD and re-run the adguard module)"
+    ok "adguardhome-sync restarted"
+    ;;
+  install-dig) ensure_packages bind9-dnsutils; ok "dig installed" ;;
+  adguard-rewrites)
+    # Re-run the adguard module with this machine's own settings, so nothing else changes.
+    own="$OPS_ROOT/clients/$(hostname -s).env"
+    if [[ -z "${OPS_CONFIG:-}" && -f "$own" ]]; then
+      info "Using this machine's settings: $own"
+      OPS_CONFIG="$own" OPS_CONFIG_LOADED="" bash "$MOD/87-adguard.sh"
+    else
+      if [[ -z "$ADGUARD_REWRITES" && -s /var/lib/ops-scripts/adguard-rewrites ]]; then
+        ADGUARD_REWRITES="$(paste -sd' ' /var/lib/ops-scripts/adguard-rewrites)"
+        export ADGUARD_REWRITES
+      fi
+      bash "$MOD/87-adguard.sh"
+    fi
     ;;
   tool)
     [[ $# -gt 0 ]] || die "tool needs at least one tool name, e.g. tool lazygit"

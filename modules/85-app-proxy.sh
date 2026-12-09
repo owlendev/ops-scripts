@@ -146,17 +146,7 @@ ok "Caddy running: https://<app>.$APPS_DOMAIN, from ${PROXY_ALLOW_FROM}"
 
 # --- Export the root certificate so devices can trust it --------------------------
 if [[ "$PROXY_TLS" == internal ]]; then
-  crt=""
-  for _ in $(seq 1 20); do
-    crt="$(docker exec caddy cat /data/caddy/pki/authorities/local/root.crt 2>/dev/null || true)"
-    [[ -n "$crt" ]] && break
-    sleep 1
-  done
-  if [[ -n "$crt" ]]; then
-    printf '%s\n' "$crt" | write_if_changed "$PROXY/public/root.crt" 0644 || true
-    fp="$(openssl x509 -in "$PROXY/public/root.crt" -noout -fingerprint -sha256 | cut -d= -f2)"
-    sed -e "s|__DOMAIN__|$APPS_DOMAIN|g" -e "s|__FP__|$fp|g" "$SRC/proxy/index.html" |
-      write_if_changed "$PROXY/public/index.html" 0644 || true
+  if proxy_export_ca "$PROXY" "$APPS_DOMAIN" 20; then
     ok "Root certificate: http://ca.$APPS_DOMAIN (install once per device; details: ops-app ca)"
   else
     warn "Caddy hasn't made its root certificate yet. Re-run this module in a minute."

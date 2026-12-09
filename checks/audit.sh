@@ -222,6 +222,92 @@ if command -v nginx >/dev/null; then
   else check warn network.nginx-tokens "nginx shows its version in responses" nginx-tokens "Set server_tokens off and reload nginx"; fi
 fi
 
+# --- App proxy (Caddy in front of the Docker apps) ---------------------------------
+if [[ -f /etc/ops-app.env ]] && command -v docker >/dev/null; then
+  heading "App proxy"
+  apps_dir="$(awk -F= '$1 == "APPS_DIR" { print $2 }' /etc/ops-app.env)"; apps_dir="${apps_dir:-$APPS_DIR}"
+  proxy_dir="$apps_dir/_proxy"
+  if [[ "$(docker inspect -f '{{.State.Running}}' caddy 2>/dev/null)" == true ]]; then
+    check pass proxy.caddy "Caddy is running"
+    if docker exec caddy caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile >/dev/null 2>&1; then
+      check pass proxy.config "Caddy's config is valid"
+    else
+      check fail proxy.config "Caddy's config is invalid: apps may not be reachable" "" \
+        "See the error: docker exec caddy caddy validate --config /etc/caddy/Caddyfile. A broken app route? ops-app doctor names it."
+    fi
+  else
+    check fail proxy.caddy "Caddy isn't running: no app is reachable by name" proxy-start "Start Caddy (docker compose up -d in $proxy_dir)"
+  fi
+
+  # Only Caddy should publish ports: anything else skips Caddy's allow-list and UFW.
+  others="$(docker ps --format '{{.Names}}\t{{.Ports}}' 2>/dev/null |
+    awk -F'\t' '$1 != "caddy" && $2 ~ /(0\.0\.0\.0|::|\[::\]):[0-9]+->/ { printf "%s ", $1 }')"
+  if [[ -z "$others" ]]; then
+    check pass proxy.ports "Only Caddy publishes ports"
+  else
+    check warn proxy.ports "Other containers publish ports, skipping Caddy: ${others% }" "" \
+      "Remove their ports: lines and reach them through Caddy (ops-app adopt/route), or publish as 127.0.0.1:PORT"
+  fi
+
+  if grep -q 'local_certs' "$proxy_dir/conf/Caddyfile" 2>/dev/null; then
+    live="$(docker exec caddy cat /data/caddy/pki/authorities/local/root.crt 2>/dev/null || true)"
+    if [[ ! -s "$proxy_dir/public/root.crt" ]]; then
+      check warn proxy.ca "The root certificate isn't exported: devices can't download it from http://ca.<domain>" \
+        proxy-ca "Export Caddy's root certificate to the download page"
+    elif [[ -n "$live" && "$live" != "$(cat "$proxy_dir/public/root.crt")" ]]; then
+      check warn proxy.ca "The exported root certificate is out of date (Caddy made a new one)" \
+        proxy-ca "Export Caddy's current root certificate to the download page"
+    else
+      check pass proxy.ca "Root certificate exported (http://ca.$(awk -F= '$1 == "APPS_DOMAIN" { print $2 }' /etc/ops-app.env))"
+    fi
+  fi
+fi
+
+# --- AdGuard Home -------------------------------------------------------------
+if [[ -x /opt/AdGuardHome/AdGuardHome ]]; then
+  heading "AdGuard"
+  if systemctl is-active --quiet AdGuardHome 2>/dev/null; then
+    check pass adguard.service "AdGuard Home is running"
+  else
+    check fail adguard.service "AdGuard Home isn't running: devices using it get no DNS" adguard-start "Restart AdGuard Home"
+  fi
+  if ! command -v dig >/dev/null; then
+    check warn adguard.dig "Can't test DNS answers: dig is missing" install-dig "Install dig (bind9-dnsutils)"
+  else
+    if [[ -n "$(dig +short +time=2 +tries=1 debian.org A @127.0.0.1 2>/dev/null | grep -E '^[0-9.]+$' | head -1)" ]]; then
+      check pass adguard.dns "Answers DNS on port 53"
+    else
+      check fail adguard.dns "Doesn't answer DNS on port 53 (asked for debian.org)" adguard-start \
+        "Restart AdGuard Home (still failing? journalctl -u AdGuardHome -n 50)"
+    fi
+    # The names ops-scripts set (ADGUARD_REWRITES, recorded by the adguard module).
+    if [[ -s /var/lib/ops-scripts/adguard-rewrites ]]; then
+      wrong=""; n=0
+      while IFS= read -r pair; do
+        [[ "$pair" == *=* ]] || continue
+        n=$((n + 1))
+        name="${pair%%=*}"; want="${pair#*=}"; name="${name/\*/ops-audit}"
+        got="$(dig +short +time=2 +tries=1 "$name" A @127.0.0.1 2>/dev/null | tr '\n' ' ')"
+        [[ " $got" == *" $want "* ]] || wrong+="${pair%%=*} (wants $want, gets ${got:-nothing}) "
+      done < /var/lib/ops-scripts/adguard-rewrites
+      if [[ -z "$wrong" ]]; then
+        check pass adguard.rewrites "Local names answer as set ($n rewrite(s))"
+      else
+        check fail adguard.rewrites "Local names answer wrongly: ${wrong% }" adguard-rewrites \
+          "Put back the rewrites ops-scripts set (ADGUARD_REWRITES)"
+      fi
+    fi
+  fi
+  if [[ -f /etc/systemd/system/adguardhome-sync.service ]]; then
+    if systemctl is-active --quiet adguardhome-sync; then
+      check pass adguard.sync "Copies settings from the first AdGuard ($(awk -F'"' '/^  url:/ { print $2; exit }' /opt/adguardhome-sync/adguardhome-sync.yaml 2>/dev/null))"
+    else
+      check warn adguard.sync "Settings copying (adguardhome-sync) isn't running: this server drifts from the first one" \
+        adguard-sync-start "Restart adguardhome-sync (still failing? journalctl -u adguardhome-sync -n 30)"
+    fi
+  fi
+fi
+
 # --- Tailscale --------------------------------------------------------------
 if command -v tailscale >/dev/null; then
   heading "Tailscale"

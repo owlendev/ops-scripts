@@ -53,6 +53,8 @@ In your site's `server {}` block, add `include snippets/security-headers.conf;`.
 - every port listening on a non-localhost address, with the process name, and rpcbind (port 111) exposed
 - Docker containers publishing ports that UFW doesn't allow (Docker bypasses UFW). Ports UFW allows anyway, like 80/443 on a reverse proxy, are fine.
 - nginx version hiding
+- the app proxy (where it runs): Caddy running with a valid config, no other container publishing ports, the root certificate exported for `http://ca.<domain>`
+- AdGuard Home (where it runs): the service is up, it answers DNS on port 53, the local names ops-scripts set (`ADGUARD_REWRITES`) answer with the right address, and on a second DNS server, that copying from the first one runs
 - whether Tailscale is connected
 - whether IMDSv2 is enforced (on EC2)
 

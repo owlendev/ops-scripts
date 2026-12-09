@@ -80,6 +80,7 @@ The fixes are plain bash in `checks/fix.sh`, so they work without the UI too:
 sudo checks/fix.sh --list
 sudo checks/fix.sh rpcbind
 sudo checks/fix.sh docker-allow 443/udp
+sudo checks/fix.sh adguard-rewrites     # put back the local names ops-scripts set in AdGuard
 ```
 
 The plain `checks/audit.sh` report prints the matching `fix:` command under every problem.

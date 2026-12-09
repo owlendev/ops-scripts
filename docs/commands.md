@@ -93,9 +93,12 @@ proxmox/new-machine.sh --recipe dns --name dns --ip 192.168.1.2/24 \
 proxmox/new-machine.sh --list           # what ops made here, and how to log in
 proxmox/new-machine.sh --resume 101     # finish one that stopped halfway
 proxmox/new-machine.sh --refresh 101    # after git pull: new scripts in, re-run setup
+proxmox/new-machine.sh --remove 101     # forget one already deleted in Proxmox (+ its AdGuard name)
+proxmox/new-machine.sh --remove 101 --destroy   # delete it from Proxmox too, with its disks
 ```
 
-No `sudo` here: you're root on Proxmox. In the UI: **New machine** and **Machines**.
+No `sudo` here: you're root on Proxmox. In the UI: **New machine**, and **Machines** (Enter
+on one to update, finish, forget or delete it).
 More: [Home lab on Proxmox](homelab/README.md).
 
 ## `ops-app`: your apps behind Caddy

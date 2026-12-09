@@ -14,13 +14,9 @@ For reviewing at a glance. The numbers match the sections below.
 - [ ] 3. Firewall for LXCs, done by Proxmox
 - [ ] 4. Lint scripts in CI (needs shellcheck)
 
-**Important next**
-- [ ] 5. Audit & fix check app-proxy and AdGuard
-- [ ] 6. Update and remove machines from the UI
-- [ ] 7. DNS has a single point of failure
-- [ ] 8. Tailscale on LXCs, and the remaining manual steps
-
 **Smaller fixes**
+- [ ] Try the new machine, DNS and Tailscale features on the real setup
+- [ ] The Tailscale API key expires
 - [ ] `PROXY_TLS=cloudflare` is untested
 - [ ] Deploys need the TUI or a shell (no webhook)
 - [ ] `ops-app deploy` guesses `.env` values from names
@@ -73,37 +69,16 @@ shellcheck wasn't available when this work was written. Add a workflow on every 
 `bash -n`, `go vet`, and a dry run of `new-machine.sh` against mocks of `pct`/`qm`/`pvesh`
 (the ones used during development are easy to rebuild).
 
-## Important next
-
-### 5. Audit & fix don't know the new modules
-`checks/audit.sh` has no checks for app-proxy or AdGuard. Add checks, with fixes in
-`checks/fix.sh`:
-- Caddy is running and its config is valid (`ops-app doctor` already does this);
-- no container except Caddy publishes ports;
-- the root certificate is exported;
-- AdGuard answers on port 53, and its rewrites match `ADGUARD_REWRITES`.
-
-### 6. Update and remove machines from the UI
-- **Update**: `proxmox/new-machine.sh --refresh <id>` does it from the shell (keeps the
-  machine's `clients/<name>.env`). Add it to the UI as "Machines → update".
-- **Remove**: there's no delete. When a guest is destroyed in Proxmox, its file in
-  `/etc/ops-scripts/machines/` stays, and `--list` shows it as "deleted". Add "remove",
-  which also drops its AdGuard name.
-
-### 7. DNS has a single point of failure
-If the AdGuard LXC is down, every device loses DNS. Options: a second AdGuard LXC
-kept in sync (adguardhome-sync), handed out by DHCP as the secondary DNS server;
-or the router as the secondary (but that skips ad blocking and local names).
-
-### 8. Tailscale on LXCs, and the remaining manual steps
-- Tailscale inside an unprivileged LXC needs `/dev/net/tun` passed through (a line
-  in `/etc/pve/lxc/<id>.conf`). Recipes can't do that yet, so keep Tailscale on the
-  apps VM for now.
-- Approving subnet routes and setting split DNS (`home.internal` → AdGuard) are manual
-  steps in the Tailscale admin console. They could be automated with an API key.
-
 ## Smaller fixes
 
+- **Try the new features on the real setup**: these were written and checked against stand-ins
+  for `pct`/`qm`/`pvesh` and AdGuard, not on the N100 yet: **Machines → Update / Delete / Forget**,
+  a second AdGuard machine (`dns2`) copying the first (adguardhome-sync), `/dev/net/tun` for
+  Tailscale in an LXC, the Tailscale API steps (`TAILSCALE_API_KEY`), and the new audit checks
+  for Caddy and AdGuard. Each prints how to fix it when it fails; remove this line once they've run.
+- **The Tailscale API key expires** (1–90 days), so it's given at run time, not saved. An OAuth
+  client (Settings → OAuth clients) doesn't expire and can be limited to devices and DNS; the
+  module could take one instead.
 - **`PROXY_TLS=cloudflare` is untested**: the xcaddy build and DNS challenge haven't
   been run. Also: this Caddy version has no `prefer_wildcard`, so each app gets its
   own certificate, and with real certificates every app name shows up in public
@@ -122,7 +97,8 @@ or the router as the secondary (but that skips ad blocking and local names).
 - **The "IP in use" check** pings the address. Devices that ignore ping pass it.
   Suggest a DHCP reservation, or an address outside the router's DHCP range (the UI says so).
 - **The AdGuard password** is stored in plain text in `/root/adguard-admin.txt` (root-only).
-  Consider showing it once, then deleting the file.
+  Consider showing it once, then deleting the file. A second DNS server also keeps the first
+  one's password in `/opt/adguardhome-sync/` (root-only), which adguardhome-sync needs.
 - **Nextcloud upgrades**: the template pins `nextcloud:32`, and Nextcloud can't skip
   major versions. Add `ops-app upgrade nextcloud`, which steps one major version at a time.
 - **No Proxmox mode in `setup.sh`**: the whiptail fallback menu only does single-machine

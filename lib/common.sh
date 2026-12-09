@@ -135,6 +135,23 @@ gh_download_asset() { # release_json asset_name dest
   fi
 }
 
+# --- App proxy -------------------------------------------------------------------
+# Copy Caddy's root certificate (PROXY_TLS=internal) to the http://ca.<domain> page.
+# Waits up to WAIT seconds for Caddy to make it; returns 1 if it doesn't exist yet.
+proxy_export_ca() { # proxy_dir domain [wait]
+  local crt="" fp _
+  for _ in $(seq 1 "${3:-1}"); do
+    crt="$(docker exec caddy cat /data/caddy/pki/authorities/local/root.crt 2>/dev/null || true)"
+    [[ -n "$crt" ]] && break
+    sleep 1
+  done
+  [[ -n "$crt" ]] || return 1
+  printf '%s\n' "$crt" | write_if_changed "$1/public/root.crt" 0644 || true
+  fp="$(openssl x509 -in "$1/public/root.crt" -noout -fingerprint -sha256 | cut -d= -f2)"
+  sed -e "s|__DOMAIN__|$2|g" -e "s|__FP__|$fp|g" "$OPS_ROOT/apps/proxy/index.html" |
+    write_if_changed "$1/public/index.html" 0644 || true
+}
+
 # --- Tool results --------------------------------------------------------------
 # cli-tools and dev-tools record each tool's result here; checks/audit.sh re-checks
 # them and checks/fix.sh reinstalls them. Columns (tab separated):

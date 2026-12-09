@@ -21,7 +21,7 @@ They run in numeric order. All of them are **idempotent**, so re-running only ch
 | `aws-cli` | off | AWS CLI v2 |
 | `nginx` | off | nginx with version hidden, `snippets/security-headers.conf`, certbot. Requests a certificate if `CERTBOT_DOMAINS` is set |
 | `app-proxy` | off | Caddy in front of all Docker apps at `https://<name>.$APPS_DOMAIN`, the shared `proxy` network, and the `ops-app` command (see [Home lab on Proxmox](homelab/README.md)). Needs `docker`; not together with `nginx` |
-| `adguard` | off | AdGuard Home DNS, set up without the wizard, with `ADGUARD_REWRITES` for local names. Best on its own small LXC |
+| `adguard` | off | AdGuard Home DNS, set up without the wizard, with `ADGUARD_REWRITES` for local names. Best on its own small LXC. With `ADGUARD_SYNC_FROM`, a second DNS server that copies the first one's settings |
 
 ---
 

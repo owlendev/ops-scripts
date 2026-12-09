@@ -32,7 +32,7 @@ ops-scripts/
 │   └── 87-adguard.sh       # optional: AdGuard Home DNS
 ├── machines/               # Proxmox recipes: dns (AdGuard LXC), apps (Docker VM), lxc, vm
 ├── proxmox/
-│   └── new-machine.sh      # creates an LXC/VM from a recipe and sets it up (the UI's "New machine")
+│   └── new-machine.sh      # creates an LXC/VM from a recipe and sets it up; updates and removes them
 ├── apps/
 │   ├── ops-app             # the ops-app command (installed to /usr/local/bin)
 │   ├── proxy/              # Caddy's compose file

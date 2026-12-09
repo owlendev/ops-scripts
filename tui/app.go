@@ -131,7 +131,7 @@ func newHome(a *app) *home {
 	if isProxmox() {
 		items = append(items,
 			menuItem{"pve-new", "New machine", "Create an LXC or VM on this Proxmox from a recipe (AdGuard, apps VM...) and set it up"},
-			menuItem{"pve-list", "Machines", "What ops made on this Proxmox, and how to log in to each"})
+			menuItem{"pve-list", "Machines", "What ops made on this Proxmox: log in, update or remove each"})
 		setupDesc = "Set up THIS Proxmox host itself (for new LXCs/VMs use New machine)"
 	}
 	appsDesc := "Add apps, deploy your website/SaaS from Git, update, back up (ops-app)"
@@ -197,7 +197,11 @@ func (p *home) open(key string) tea.Cmd {
 		}
 		return push(pp)
 	case "pve-list":
-		return push(newPveMachines(r))
+		mp, err := newPveMachines(r)
+		if err != nil {
+			return push(newMessage("Machines", err.Error()))
+		}
+		return push(mp)
 	case "apps":
 		return openApps(r)
 	}

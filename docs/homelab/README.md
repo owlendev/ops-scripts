@@ -55,7 +55,11 @@ Make them in this order:
 
 **When a step fails**, it prints **why** and **How to fix**, and the machine is kept. Fix the cause, then open **New machine → finish <name>** (or run `proxmox/new-machine.sh --resume <id>`). That re-runs the remaining steps, and anything already done is quick. **Machines** lists what exists, how to log in, and anything unfinished.
 
-**Newer ops-scripts for a machine you already made:** on the Proxmox host, `cd /root/ops-scripts && git pull`, then `proxmox/new-machine.sh --refresh <id>`. It copies the new version in and re-runs the machine's setup. The settings file inside the machine (`/opt/ops-scripts/clients/<name>.env`) is kept, so changes you made there (like turning on Tailscale) stay.
+**Newer ops-scripts for a machine you already made:** on the Proxmox host, `cd /root/ops-scripts && git pull`, then **Machines** → the machine → **Update** (or `proxmox/new-machine.sh --refresh <id>`). It copies the new version in and re-runs the machine's setup. The settings file inside the machine (`/opt/ops-scripts/clients/<name>.env`) is kept, so changes you made there (like turning on Tailscale) stay.
+
+**Removing a machine:** **Machines** → the machine → **Delete** (you type its name to confirm). It shuts it down, deletes it and its disks from Proxmox, and takes its `*.home.internal` name out of AdGuard. Deleted it in Proxmox already? **Machines** shows it as deleted: **Forget** it. From the shell: `proxmox/new-machine.sh --remove <id>` (add `--destroy` to delete a machine that still exists).
+
+**A second DNS server.** With one AdGuard machine, every device loses DNS while it's down. Make a second one from the same `dns` recipe (name it e.g. `dns2`, IP `192.168.1.3`): ops sees the first one and makes the new one a copy. It copies the first one's settings (blocklists, rewrites, upstreams, clients) every 10 minutes, so set things up only in the first one's web UI. Then in the router, set the **secondary** DHCP DNS server to the second one's IP. Because both answer the same, it doesn't matter which one a device asks.
 
 **Without the UI**, the same works from the shell:
 
@@ -100,6 +104,8 @@ You don't need Kontor's own Tailscale container for this. Run Tailscale **once, 
 1. On the apps VM, in `/opt/ops-scripts/clients/apps.env`: `ENABLE_TAILSCALE=yes`, and `TAILSCALE_ADVERTISE_ROUTES` with the apps VM and DNS box addresses (e.g. `"192.168.1.50/32 192.168.1.2/32"`). Then `sudo /opt/ops-scripts/bootstrap.sh -c /opt/ops-scripts/clients/apps.env --only firewall,tailscale`.
 2. Tailscale admin console → **Machines** → the VM → **Edit route settings** → approve both routes, and **Disable key expiry**.
 3. **DNS** → **Add nameserver** → Custom → `192.168.1.2` → **Restrict to domain** `home.internal`.
+
+   Steps 2 and 3 can be done for you: add `TAILSCALE_SPLIT_DNS="home.internal=192.168.1.2"` to the same file, and run step 1's command with an API key in front: `sudo TAILSCALE_API_KEY=tskey-api-… /opt/ops-scripts/bootstrap.sh …`. See [Tailscale](../tailscale.md#2-add-a-server).
 4. On your phone, install Tailscale and the root certificate. `https://kontor.home.internal` now works away from home too, with the same name and certificate as on the LAN.
 
 Caddy already allows Tailscale addresses (`100.64.0.0/10`), so there's nothing to change there.

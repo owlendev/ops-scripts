@@ -37,6 +37,20 @@ sudo tailscale up --ssh --hostname=acme-web
 
 **After adding a server**, in the admin console open **Machines → … → Disable key expiry** for it. Otherwise it drops off the tailnet after 180 days and needs a new login.
 
+**In an LXC**, Tailscale needs the Proxmox host's `/dev/net/tun` passed in. Machines made
+by `ops` get it automatically when Tailscale is on, also when you turn it on later in the
+machine's own settings file and then use **Machines → Update** (or
+`proxmox/new-machine.sh --refresh <id>`), which restarts the container once. Without it,
+the module stops and says what to add.
+
+**Key expiry, subnet routes and split DNS without the admin console.** Key expiry must be
+turned off for a server, a subnet router's routes (`TAILSCALE_ADVERTISE_ROUTES`) must be
+approved, and split DNS (`TAILSCALE_SPLIT_DNS`, e.g. `"home.internal=192.168.1.2"`) must be
+set in the admin console. With an API key the module does all three: **Settings → Keys → Generate API key**, then pass it at run time like the
+auth key (`sudo TAILSCALE_API_KEY=tskey-api-xxxx ./bootstrap.sh … --only tailscale`). API
+keys expire after 1–90 days, so don't save one in a file. Without a key, the module prints
+what to click.
+
 ## 3. Use it
 
 From your laptop (Tailscale running):
