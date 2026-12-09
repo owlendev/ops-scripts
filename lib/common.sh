@@ -152,6 +152,27 @@ proxy_export_ca() { # proxy_dir domain [wait]
     write_if_changed "$1/public/index.html" 0644 || true
 }
 
+# --- Firewall rules for outside the machine ----------------------------------------
+# What this machine's settings open, one "proto port [source] [comment]" per line
+# (proto tcp, udp or both). proxmox/new-machine.sh turns it into Proxmox firewall
+# rules for containers, where UFW may not run. Keep it in step with the modules that
+# open ports (firewall, adguard, tailscale). Needs load_config first.
+firewall_ports() {
+  local r
+  printf 'tcp %s %s SSH\n' "$SSH_PORT" "${SSH_ALLOW_FROM:--}"
+  is_true "$FIREWALL_ALLOW_HTTP" && echo "tcp 80 - HTTP"
+  is_true "$FIREWALL_ALLOW_HTTPS" && echo "tcp 443 - HTTPS"
+  is_true "${ENABLE_ADGUARD:-no}" && { echo "both 53 - DNS"; echo "tcp 80 - AdGuard web UI"; }
+  is_true "${ENABLE_TAILSCALE:-no}" && echo "udp 41641 - Tailscale direct connections"
+  for r in $FIREWALL_EXTRA_PORTS; do
+    case "$r" in
+      */tcp|*/udp) printf '%s %s - extra\n' "${r##*/}" "${r%/*}" ;;
+      *) printf 'both %s - extra\n' "$r" ;;
+    esac
+  done
+  return 0
+}
+
 # --- Tool results --------------------------------------------------------------
 # cli-tools and dev-tools record each tool's result here; checks/audit.sh re-checks
 # them and checks/fix.sh reinstalls them. Columns (tab separated):

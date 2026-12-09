@@ -607,6 +607,50 @@ if [[ "$KIND" == lxc ]]; then
 fi
 
 # =========================================================================================
+if [[ "$KIND" == lxc ]]; then
+  step "Proxmox firewall for it"
+# =========================================================================================
+  why "UFW may not run inside an unprivileged container, so Proxmox filters its traffic too:"
+  why "the same ports its settings open (SSH, HTTP/HTTPS, DNS...), everything else dropped."
+  fwq="$(printf '%q' "clients/$NAME.env")"
+  rules="$(guest_sh "cd /opt/ops-scripts && OPS_CONFIG=$fwq bash -c '. lib/common.sh; load_config; is_true \"\$ENABLE_FIREWALL\" && firewall_ports || echo off'" 2>/dev/null || true)"
+  fwpath="/nodes/$NODE/lxc/$ID/firewall"
+  if [[ "$rules" == off ]]; then
+    why "Its settings turn the firewall off (ENABLE_FIREWALL=no): left as it is."
+  elif [[ "$rules" != *"tcp "* ]]; then
+    warn "Couldn't read which ports it needs, so its Proxmox firewall was left as it is"
+    hint "Re-run this later (ops → Machines → $NAME → Update), or set it up by hand: Proxmox → $ID → Firewall"
+  else
+    # Our rules carry an "ops-scripts" comment: replace those, keep anything you added by hand.
+    for pos in $(pvejson "$fwpath/rules" | jq -r '[.[] | select((.comment // "") | startswith("ops-scripts")) | .pos] | sort | reverse | .[]'); do
+      pvesh delete "$fwpath/rules/$pos" >/dev/null 2>&1 || true
+    done
+    fwrule() { pvesh create "$fwpath/rules" --type in --action ACCEPT --enable 1 "$@" >/dev/null 2>&1 ||
+      warn "Proxmox refused a firewall rule: $*"; }
+    fwrule --proto icmp --comment "ops-scripts: ping"
+    opened=()
+    while read -r proto port src comment; do
+      [[ -n "$port" ]] || continue
+      [[ "$port" =~ ^[0-9]+([:-][0-9]+)?$ ]] || { warn "Skipped a port Proxmox can't take: $port"; continue; }
+      port="${port/-/:}"
+      srcarg=(); [[ "$src" != - && -n "$src" ]] && srcarg=(--source "$src")
+      for p in $([[ "$proto" == both ]] && echo "tcp udp" || echo "$proto"); do
+        [[ " ${opened[*]} " == *" $port/$p "* ]] && continue   # one rule per port
+        fwrule --proto "$p" --dport "$port" "${srcarg[@]}" --comment "ops-scripts: $comment"
+        opened+=("$port/$p")
+      done
+    done <<< "$rules"
+    out="$(pvesh set "$fwpath/options" --enable 1 --policy_in DROP --policy_out ACCEPT 2>&1)" ||
+      fail "Proxmox didn't turn on the firewall for $ID: $(tail -1 <<< "$out")" "Look in Proxmox → $ID → Firewall → Options"
+    ok "Proxmox firewall for $ID: allows $(printf '%s\n' "${opened[@]}" | sort -u | tr '\n' ' ')and ping; drops the rest"
+    if [[ "$(pvejson /cluster/firewall/options | jq -r '.enable // 0')" != 1 ]]; then
+      warn "The Proxmox firewall is off for the whole datacenter, so these rules don't apply yet."
+      hint "Turn it on once: Datacenter → Firewall → Options → Firewall: Yes. Proxmox keeps its web UI (8006) and SSH reachable from your LAN, and other guests without a firewall of their own aren't affected."
+    fi
+  fi
+fi
+
+# =========================================================================================
 step "Set it up inside (modules)"
 # =========================================================================================
 why "Running ops-scripts' bootstrap inside, with recipe '$RECIPE'. Each module below explains itself."

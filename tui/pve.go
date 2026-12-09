@@ -558,8 +558,11 @@ func (p *pveForm) review() string {
 	}
 	steps = append(steps, "Start it and wait until it's online",
 		"Create your login user with your SSH key and sudo",
-		"Copy ops-scripts into it (/opt/ops-scripts)",
-		"Run the recipe's modules inside it; each one explains itself as it runs")
+		"Copy ops-scripts into it (/opt/ops-scripts)")
+	if p.r.Kind != "vm" {
+		steps = append(steps, "Turn on its Proxmox firewall with the ports its settings open (UFW may not run in a container)")
+	}
+	steps = append(steps, "Run the recipe's modules inside it; each one explains itself as it runs")
 	if p.r.uses("app-proxy") && p.info.adguardIP() != "" {
 		steps = append(steps, "Point *."+*p.askOr("APPS_DOMAIN", "home.internal")+" at it in your AdGuard machine")
 	}

@@ -25,7 +25,10 @@ mock pveam 'case "$1" in
   list) echo "local:vztmpl/debian-13-standard_13.1-2_amd64.tar.zst" ;;
 esac; exit 0'
 mock pvesh 'path="$2"
+[[ "$1" == get ]] || { echo "pvesh $*" >> "$T/calls.log"; exit 0; }
 case "$path" in
+  */firewall/rules) echo "[{\"pos\":0,\"comment\":\"ops-scripts: SSH\"},{\"pos\":1,\"comment\":\"mine\"},{\"pos\":2,\"comment\":\"ops-scripts: ping\"}]" ;;
+  /cluster/firewall/options) echo "{\"enable\":0}" ;;
   /cluster/resources)
     printf "["; sep=""
     while read -r id name; do [ -n "$id" ] || continue; printf "%s{\"vmid\":%s,\"name\":\"%s\"}" "$sep" "$id" "$name"; sep=","; done < "$T/guests"
@@ -47,7 +50,8 @@ case "$1" in
           printf "arch: amd64\nhostname: x\n" > "$T/lxc/$2.conf" ;;
   status) grep -q "^$2 " "$T/guests" && echo "status: running" ;;
   destroy) sed -i "/^$2 /d" "$T/guests" ;;
-  exec) shift 3; printf "%s\n---\n" "$*" >> "$T/exec.log" ;;
+  exec) shift 3; printf "%s\n---\n" "$*" >> "$T/exec.log"
+        if [[ "$*" == *firewall_ports* ]]; then printf "tcp 22 - SSH\ntcp 80 - HTTP\nboth 53 - DNS\n"; fi ;;
 esac
 exit 0'
 
@@ -98,6 +102,11 @@ expect "create dns2: reads the first one's password" 'grep -q "adguard-admin.txt
 new lxc box 202 192.0.2.4/24 --set ENABLE_TAILSCALE=yes; rc=$?
 expect "create LXC with Tailscale: finishes" '[[ $rc == 0 ]]'; [[ $rc == 0 ]] || show_out
 expect "create LXC with Tailscale: /dev/net/tun passed in" 'grep -q "^lxc.mount.entry: /dev/net/tun" "$T/lxc/202.conf"'
+
+expect "firewall: turned on with DROP for the LXC" 'grep -q "pvesh set /nodes/.*/lxc/202/firewall/options --enable 1 --policy_in DROP" "$T/calls.log"'
+expect "firewall: DNS opened for tcp and udp" 'grep -q "lxc/202/firewall/rules .*--proto udp --dport 53" "$T/calls.log" && grep -q "lxc/202/firewall/rules .*--proto tcp --dport 53" "$T/calls.log"'
+expect "firewall: old ops rules replaced, yours kept" 'grep -q "pvesh delete .*/lxc/202/firewall/rules/2" "$T/calls.log" && grep -q "pvesh delete .*/lxc/202/firewall/rules/0" "$T/calls.log" && ! grep -q "lxc/202/firewall/rules/1" "$T/calls.log"'
+expect "firewall: warns the datacenter firewall is off" 'grep -q "off for the whole datacenter" "$T/out"'
 
 new lxc plain 203 192.0.2.5/24; rc=$?
 expect "create plain LXC: no /dev/net/tun" '! grep -q "dev/net/tun" "$T/lxc/203.conf"'

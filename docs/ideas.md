@@ -11,7 +11,6 @@ For reviewing at a glance. The numbers match the sections below.
 **Fix first**
 - [ ] 1. IPv6 DNS from the router breaks `home.internal`
 - [ ] 2. Backups: the Proxmox side (vzdump job, `/srv/data`, off-site copy, live DB dumps, a tested restore)
-- [ ] 3. Firewall for LXCs, done by Proxmox
 
 **Smaller fixes**
 - [ ] Try the new machine, DNS and Tailscale features on the real setup
@@ -54,20 +53,13 @@ still missing:
   instead dump it (`pg_dump`/`mysqldump`) live. A per-app hook would allow that.
 - A tested restore on a fresh VM, written down.
 
-### 3. Firewall for LXCs, done by Proxmox
-UFW may not run inside an unprivileged container. The module then only warns.
-Better: let a recipe list its open ports (e.g. `PVE_FIREWALL_ALLOW="22/tcp 53 80/tcp"`),
-and have `new-machine.sh` turn on the Proxmox firewall for that guest with those rules
-(`pvesh` under `/nodes/<node>/lxc/<id>/firewall`). It then works the same whether or
-not UFW works inside.
-
 ## Smaller fixes
 
 - **Try the new features on the real setup**: these were written and checked against stand-ins
   for `pct`/`qm`/`pvesh` and AdGuard, not on the N100 yet: **Machines → Update / Delete / Forget**,
   a second AdGuard machine (`dns2`) copying the first (adguardhome-sync), `/dev/net/tun` for
-  Tailscale in an LXC, the Tailscale API steps (`TAILSCALE_API_KEY`), and the new audit checks
-  for Caddy and AdGuard. Each prints how to fix it when it fails; remove this line once they've run.
+  Tailscale in an LXC, the Proxmox firewall for containers, the Tailscale API steps
+  (`TAILSCALE_API_KEY`), and the new audit checks for Caddy and AdGuard. Each prints how to fix it when it fails; remove this line once they've run.
 - **The Tailscale API key expires** (1–90 days), so it's given at run time, not saved. An OAuth
   client (Settings → OAuth clients) doesn't expire and can be limited to devices and DNS; the
   module could take one instead.

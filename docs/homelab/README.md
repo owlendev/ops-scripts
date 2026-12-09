@@ -43,6 +43,7 @@ On a Proxmox host, the menu starts with **New machine** and **Machines**. (**Gui
 4. starts it and waits until it's online;
 5. creates your login user with your SSH key and sudo;
 6. copies ops-scripts into it (`/opt/ops-scripts`) with its settings (`clients/<name>.env`);
+   for a container, also turns on its Proxmox firewall with the ports those settings open (SSH, HTTP/HTTPS, DNS on the AdGuard machine, `FIREWALL_EXTRA_PORTS`), since UFW may not run in an unprivileged container. These rules apply once the firewall is on for the whole datacenter (**Datacenter → Firewall → Options → Firewall: Yes**; it warns until then);
 7. runs the recipe's modules inside it, each one explaining itself;
 8. links things up: when the apps VM and the AdGuard machine both exist, `*.home.internal` points at the apps VM.
 

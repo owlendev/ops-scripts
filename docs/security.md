@@ -42,6 +42,18 @@ Renewal is automatic (`certbot.timer`).
 In your site's `server {}` block, add `include snippets/security-headers.conf;`.
 
 
+## Containers on Proxmox
+
+UFW may not run inside an unprivileged LXC. For containers made by `ops`, `proxmox/new-machine.sh`
+also sets up the **Proxmox firewall** for the container with the same ports the machine's
+settings open: `SSH_PORT` (from `SSH_ALLOW_FROM` only, if set), HTTP/HTTPS
+(`FIREWALL_ALLOW_HTTP/HTTPS`), DNS and the web UI on an AdGuard machine, Tailscale's
+41641/udp, `FIREWALL_EXTRA_PORTS`, and ping. Everything else coming in is dropped. Its rules carry
+an `ops-scripts` comment and are replaced on every **Update**; rules you add yourself are kept.
+
+They only apply while the firewall is on for the whole datacenter (**Datacenter → Firewall →
+Options → Firewall: Yes**). Proxmox then still allows its web UI (8006) and SSH from your LAN.
+
 ## Audit
 
 `checks/audit.sh` is read-only. It reports PASS / WARN / FAIL for:
