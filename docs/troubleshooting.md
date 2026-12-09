@@ -8,4 +8,6 @@
 | certbot failed | DNS not pointing to the server yet, or port 80 closed in the security group |
 | Can't reach the site on port 80/443 | Check the security group first, then `sudo ufw status`, then `sudo ss -tlnp` |
 | `ec2-launch.sh`: SSH never comes up | Your IP changed since the security group was created. Update the SSH rule or pass `--ssh-cidr` |
+| An app's certificate is valid for only a day | Normal with `PROXY_TLS=internal`: Caddy gives each app a certificate for ~12 hours and renews it by itself. What you install on each device is the **root** from `http://ca.<domain>`, which lasts 10 years. See `ops-app ca` |
+| The browser warns about an app's certificate | The root isn't installed on that device (or Firefox, which keeps its own list): install it from `http://ca.<domain>` |
 | Full log | `/var/log/ops-bootstrap.log` |

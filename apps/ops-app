@@ -455,6 +455,8 @@ cmd_ca() {
 ${B}Trust your apps' certificates (once per device)${N}
 Caddy signs every https://*.$APPS_DOMAIN certificate with its own root. Install that root
 once on each device and all apps, current and future, show a padlock.
+The root lasts until $(openssl x509 -in "$crt" -noout -enddate | cut -d= -f2). Each app's own certificate (the one a
+browser shows) lasts about 12 hours: that's normal, Caddy renews it by itself. Don't install those.
 
   Download it:  http://ca.$APPS_DOMAIN        (open on the device itself; works once DNS is set up)
   File here:    $crt
