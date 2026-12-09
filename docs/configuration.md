@@ -74,5 +74,10 @@ All variables are in `config/default.env`. The main ones:
 | `ADGUARD_REWRITES` | empty | Local names, e.g. `"*.home.internal=192.168.1.50"` |
 | `ADGUARD_USER` / `ADGUARD_PASSWORD` | `admin` / generated | Web UI login. The password is a **secret**; generated ones go to `/root/adguard-admin.txt` |
 | `ADGUARD_UPSTREAMS` | empty | Upstream DNS servers (default: AdGuard's Quad9 over HTTPS) |
+| `RESTIC_REPOSITORY` | empty | Where the `restic` module copies to: `/mnt/usb/restic` (a mounted drive), `b2:bucket:path`, `s3:…`, `sftp:user@host:/path`, `rclone:remote:path` |
+| `RESTIC_PASSWORD` | generated | Encrypts the copies. Generated ones are in `/etc/ops-restic/password`: **save it elsewhere**, without it the copies can't be read. A **secret** |
+| `RESTIC_PATHS` / `RESTIC_EXCLUDE` | `/srv/data /srv/backups` / empty | What to copy, and what to leave out |
+| `RESTIC_TIME` / `RESTIC_KEEP` | `04:30` / `--keep-daily 7 --keep-weekly 4 --keep-monthly 6` | When (after the app backups), and which old copies stay |
+| `RESTIC_ENV` | empty | Cloud login, e.g. `"B2_ACCOUNT_ID=… B2_ACCOUNT_KEY=…"`. Kept after the first run. A **secret** |
 | `ADGUARD_SYNC_FROM` | empty | Makes this a **second DNS server**: the first AdGuard's address. Its settings are copied here every 10 minutes (adguardhome-sync). `off` stops copying |
 | `ADGUARD_SYNC_USER` / `ADGUARD_SYNC_PASSWORD` | `admin` / empty | The first AdGuard's login. Empty password = the same as `ADGUARD_PASSWORD`; it's kept after the first run. A **secret** |

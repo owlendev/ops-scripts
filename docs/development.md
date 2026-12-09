@@ -29,12 +29,14 @@ ops-scripts/
 │   ├── 75-aws-cli.sh       # optional
 │   ├── 80-nginx.sh         # optional (+ certbot / HTTPS)
 │   ├── 85-app-proxy.sh     # optional: Caddy for all Docker apps + ops-app
-│   └── 87-adguard.sh       # optional: AdGuard Home DNS
+│   ├── 87-adguard.sh       # optional: AdGuard Home DNS
+│   └── 89-restic.sh        # optional: nightly encrypted copies elsewhere + ops-restic
 ├── machines/               # Proxmox recipes: dns (AdGuard LXC), apps (Docker VM), lxc, vm
 ├── proxmox/
 │   └── new-machine.sh      # creates an LXC/VM from a recipe and sets it up; updates and removes them
 ├── apps/
 │   ├── ops-app             # the ops-app command (installed to /usr/local/bin)
+│   ├── ops-restic          # the ops-restic command (installed by the restic module)
 │   ├── proxy/              # Caddy's compose file
 │   └── templates/          # ops-app new --template: basic, nextcloud
 ├── checks/
@@ -46,7 +48,8 @@ ops-scripts/
 │   ├── push-and-run.sh     # Copy repo to any server over SSH, open the UI (or bootstrap with -c)
 │   └── check.sh            # The checks CI runs: syntax, shellcheck, tests, go vet
 ├── tests/
-│   └── new-machine.sh      # proxmox/new-machine.sh against stand-ins for pct/qm/pvesh
+│   ├── new-machine.sh      # proxmox/new-machine.sh against stand-ins for pct/qm/pvesh
+│   └── ops-restic.sh       # apps/ops-restic against a stand-in restic
 └── examples/               # Starting points for client configs
     ├── web-server.env
     ├── docker-host.env
@@ -87,10 +90,11 @@ tools/check.sh            # everything (or: scripts / go)
 
 - **bash -n** and **shellcheck** (warnings and errors; settings in `.shellcheckrc`) on every script.
   CI pins shellcheck's version, so a newer one's new warnings arrive as a deliberate upgrade.
-- **`tests/new-machine.sh`**: runs `proxmox/new-machine.sh` with stand-ins for Proxmox's
+- **`tests/*.sh`**: `new-machine.sh` runs `proxmox/new-machine.sh` with stand-ins for Proxmox's
   commands (`pct`, `qm`, `pvesh`, `pveam`) in a temporary folder, and checks that creating,
   listing, linking AdGuard names, the second DNS server, `/dev/net/tun`, and removing machines
-  do what they should. Add a check there when you change that script.
+  do what they should; `ops-restic.sh` checks the copy command's folders, excludes,
+  retention and USB-drive safety. Add a check there when you change those scripts.
 - **gofmt** and **go vet** for the UI.
 
 ## The docs website

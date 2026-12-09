@@ -10,7 +10,7 @@ For reviewing at a glance. The numbers match the sections below.
 
 **Fix first**
 - [ ] 1. IPv6 DNS from the router breaks `home.internal` (now detected by the audit; a stable address is open)
-- [ ] 2. Backups: the Proxmox side (vzdump job, `/srv/data`, off-site copy, live DB dumps, a tested restore)
+- [ ] 2. Backups: turn on the encrypted copies and test a restore (the tools exist now)
 
 **Smaller fixes**
 - [ ] Try the new machine, DNS and Tailscale features on the real setup
@@ -43,26 +43,24 @@ router setting never needs redoing. Give the AdGuard LXC a ULA like `fd00::2` (P
 devices can reach it (they need a route to `fd00::/64`, which the router must announce).
 Or announce no IPv6 DNS at all, if the router allows it. Both need trying on the STC router.
 
-### 2. Backups: the Proxmox side
-App-level backups now exist (`ops-app backup`, nightly, including Caddy's CA). What's
-still missing:
-- On the Proxmox host: the nightly vzdump job onto the `hdd` storage was made by hand in
-  the GUI (walkthrough, step 9). Make it part of the flow (`pvesh create /cluster/backup`).
-- **`/srv/data` has no backup at all** (media, photos, Nextcloud files): it's left out of
-  app backups on purpose (size) and out of vzdump (same drive). It needs its own copy,
-  e.g. restic/rclone to a USB drive or B2, at least for `photos/` and `nextcloud/`.
-- An off-site copy of `/srv/backups` (rclone to S3/R2/B2), encrypted (e.g. `age`).
-  Backups contain `.env` secrets and keys like Kontor's `master.key` in the clear.
+### 2. Backups: what's left
+Done: the nightly Proxmox job (`new-machine.sh --backup-job`, and a warning for machines no job
+includes), and encrypted copies of `/srv/data` and `/srv/backups` elsewhere (the `restic` module,
+`ops-restic`). Still open:
+- **Turn it on and test a restore**: pick where the copies go (a USB drive, or B2/S3), enable
+  `restic` on the apps VM, make the first copy, restore a folder, and write down how long it took.
+  Also restore one app from `ops-app backup` on a fresh VM.
 - `ops-app backup` stops each app for a few seconds. Apps with a database container could
-  instead dump it (`pg_dump`/`mysqldump`) live. A per-app hook would allow that.
-- A tested restore on a fresh VM, written down.
+  instead dump it (`pg_dump`/`mysqldump`) live. A per-app hook would allow that. Low priority:
+  the pause is at 03:30.
 
 ## Smaller fixes
 
 - **Try the new features on the real setup**: these were written and checked against stand-ins
   for `pct`/`qm`/`pvesh` and AdGuard, not on the N100 yet: **Machines → Update / Delete / Forget**,
   a second AdGuard machine (`dns2`) copying the first (adguardhome-sync), `/dev/net/tun` for
-  Tailscale in an LXC, the Proxmox firewall for containers, the Tailscale API steps
+  Tailscale in an LXC, the Proxmox firewall for containers, `--backup-job`, the `restic`
+  module (only tested with a stand-in restic), the Tailscale API steps
   (`TAILSCALE_API_KEY`), and the new audit checks for Caddy and AdGuard. Each prints how to fix it when it fails; remove this line once they've run.
 - **The Tailscale API key expires** (1–90 days), so it's given at run time, not saved. An OAuth
   client (Settings → OAuth clients) doesn't expire and can be limited to devices and DNS; the

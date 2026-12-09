@@ -13,6 +13,7 @@
 #                                                # names out of AdGuard
 #   proxmox/new-machine.sh --remove 101 --destroy   # delete it too, with its disks
 #   proxmox/new-machine.sh --list           # machines made by ops-scripts
+#   proxmox/new-machine.sh --backup-job [--storage hdd]   # nightly Proxmox backup of every machine
 #   proxmox/new-machine.sh --info           # facts the UI needs (JSON)
 #
 # State: /etc/ops-scripts/machines/<id>.env on this host holds each machine's
@@ -34,7 +35,7 @@ ID="" RECIPE="" NAME="" IP="" GW="" DNS="" BRIDGE="vmbr0" STORAGE="" ADMIN="" SS
 CORES="" MEMORY="" DISK="" RESUME="" MODE=create DESTROY=0
 SETS=()
 
-usage() { sed -n '2,18p' "$0" | sed 's/^# \{0,1\}//'; }
+usage() { sed -n '2,19p' "$0" | sed 's/^# \{0,1\}//'; }
 
 # --- Output: steps, explanations, failures with a fix ------------------------------
 STEP=""
@@ -215,6 +216,40 @@ cmd_remove() {
   ok "$NAME (ID $ID) removed"
 }
 
+# --- Nightly Proxmox backups -------------------------------------------------------------
+# backup_job_covers ID: is there an enabled backup job that includes this machine?
+backup_job_covers() {
+  pvejson /cluster/backup | jq -e --arg id "$1" 'any(.[]; (.enabled // 1) == 1 and
+    ( ((.all // 0) == 1 and ((.exclude // "") | split(",") | index($id) | not))
+      or ((.vmid // "") | split(",") | index($id)) ))' >/dev/null
+}
+
+cmd_backup_job() {
+  need_pve
+  step "Nightly backup of every machine"
+  local jobs st
+  jobs="$(pvejson /cluster/backup)" || jobs="[]"
+  if jq -e 'any(.[]; (.enabled // 1) == 1 and (.all // 0) == 1)' <<< "$jobs" >/dev/null; then
+    ok "A nightly job already backs up every machine: $(jq -r '[.[] | select((.all // 0) == 1) | "\(.id) (\(.schedule // "?") to \(.storage // "?"))"] | join(", ")' <<< "$jobs")"
+    return 0
+  fi
+  st="$STORAGE"
+  if [[ -z "$st" ]]; then
+    # A storage that holds backups and isn't 'local' (the system disk, where they'd die with it).
+    st="$(pvejson "/nodes/$NODE/storage" --content backup --enabled 1 | jq -r '[.[] | select(.storage != "local")] | sort_by(-(.avail // 0)) | .[0].storage // empty')"
+    [[ -n "$st" ]] || fail "No storage for backups except 'local', which is the system disk" \
+      "Add a second disk as storage with content 'VZDump backup file' (walkthrough step 9: Disks → Directory), then run this again. Or accept the system disk: $0 --backup-job --storage local"
+  fi
+  why "Every machine (made by ops or not), nightly at 02:00, to storage '$st': snapshot mode (no downtime),"
+  why "zstd, keeping 7 daily and 4 weekly. Disks marked 'Backup: off' (like a data disk) are left out."
+  out="$(pvesh create /cluster/backup --id ops-nightly --schedule 02:00 --storage "$st" --all 1 --mode snapshot \
+    --compress zstd --prune-backups keep-daily=7,keep-weekly=4 --enabled 1 \
+    --notes-template '{{guestname}}' --comment "Made by ops-scripts" 2>&1)" ||
+    fail "Proxmox didn't create the backup job: $(tail -1 <<< "$out")" "Make it by hand: Datacenter → Backup → Add (storage $st, all machines)"
+  FAILED_CLEANLY=1
+  ok "Nightly backup job 'ops-nightly' created (see it in Datacenter → Backup)"
+}
+
 # --- Facts for the UI ------------------------------------------------------------------
 cmd_info() {
   need_pve
@@ -289,6 +324,7 @@ while [[ $# -gt 0 ]]; do
     --resume|--refresh) RESUME="${2:-}"; MODE=resume; shift 2 ;;
     --remove)  RESUME="${2:-}"; MODE=remove; shift 2 ;;
     --destroy) DESTROY=1; shift ;;
+    --backup-job) MODE=backup-job; shift ;;
     --list)    MODE=list; shift ;;
     --info)    MODE=info; shift ;;
     -h|--help) usage; exit 0 ;;
@@ -299,6 +335,7 @@ case "$MODE" in
   info) cmd_info; exit 0 ;;
   list) cmd_list; exit 0 ;;
   remove) cmd_remove; exit 0 ;;
+  backup-job) cmd_backup_job; exit 0 ;;
 esac
 
 need_pve
@@ -699,6 +736,10 @@ fi
 step "Done"
 # =========================================================================================
 FAILED_CLEANLY=1
+if ! backup_job_covers "$ID"; then
+  warn "No nightly Proxmox backup includes this $(kind_word | tr 'A-Z' 'a-z') yet."
+  hint "Make one for every machine: $0 --backup-job   (or Datacenter → Backup → Add)"
+fi
 ok "$(kind_word | sed 's/^./\U&/') '$NAME' (ID $ID) is ready at ${IP%/*}"
 why "Log in:  ssh $ADMIN@${IP%/*}$([[ $KIND == lxc ]] && echo "     (or from this host: pct enter $ID)")"
 why "Change its settings later: inside it, sudo /opt/ops-scripts/ops"

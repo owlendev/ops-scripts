@@ -2,7 +2,7 @@
 # The checks CI runs (.github/workflows/checks.yml), runnable on your laptop:
 #
 #   tools/check.sh            everything
-#   tools/check.sh scripts    bash syntax, shellcheck, tests/new-machine.sh
+#   tools/check.sh scripts    bash syntax, shellcheck, tests/*.sh
 #   tools/check.sh go         gofmt and go vet for the UI
 #
 # Needs shellcheck (pacman/apt install shellcheck, or: pip install shellcheck-py) and Go.
@@ -15,7 +15,7 @@ say() { printf '\n== %s\n' "$1"; }
 bad() { echo "FAILED: $1"; fails=$((fails + 1)); }
 
 scripts=(ops bootstrap.sh setup.sh lib/common.sh modules/*.sh checks/*.sh proxmox/*.sh
-         apps/ops-app tools/*.sh tui/*.sh tests/*.sh)
+         apps/ops-app apps/ops-restic tools/*.sh tui/*.sh tests/*.sh)
 
 if [[ "$what" == all || "$what" == scripts ]]; then
   say "bash -n (syntax)"
@@ -28,8 +28,10 @@ if [[ "$what" == all || "$what" == scripts ]]; then
     bad "shellcheck isn't installed (pacman -S shellcheck, apt install shellcheck, or pip install shellcheck-py)"
   fi
 
-  say "tests/new-machine.sh"
-  tests/new-machine.sh || bad tests/new-machine.sh
+  for t in tests/*.sh; do
+    say "$t"
+    "$t" || bad "$t"
+  done
 fi
 
 if [[ "$what" == all || "$what" == go ]]; then

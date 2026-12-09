@@ -115,4 +115,34 @@ Caddy already allows Tailscale addresses (`100.64.0.0/10`), so there's nothing t
 
 Proxmox → **Datacenter → Backup**: back up both machines nightly. Everything lives in the VM: app folders in `/srv/apps`, data in Docker volumes, and Caddy's CA in the `proxy_caddy-data` volume. Keep backups private: the CA's private key is in them.
 
-Big files on a second disk (`/srv/data`: media, photos, Nextcloud files) are in neither backup; give that disk its own copy. Setting up the second disk and the backup job, step by step: [walkthrough.md, step 9](walkthrough.md#9-the-hdd-backups-and-a-data-disk).
+No nightly job yet? On the Proxmox host: `proxmox/new-machine.sh --backup-job`. It backs up every machine at 02:00 to a storage that isn't the system disk (`--storage hdd` to pick one), keeping 7 daily and 4 weekly, and does nothing if a job for all machines exists already. Each new machine also warns if no job includes it.
+
+Big files on a second disk (`/srv/data`: media, photos, Nextcloud files) are in neither backup. Setting up the second disk and the backup job, step by step: [walkthrough.md, step 9](walkthrough.md#9-the-hdd-backups-and-a-data-disk).
+
+### Copies elsewhere (restic)
+
+Everything above sits in the same house, mostly on the same drive. The `restic` module makes
+a nightly **encrypted** copy of `/srv/data` and the app backups (`/srv/backups`) somewhere else:
+a USB drive, or a cloud bucket (Backblaze B2, S3, any `rclone` remote). Only changed data is sent
+after the first copy. On the apps VM, in `/opt/ops-scripts/clients/apps.env`:
+
+```bash
+ENABLE_RESTIC=yes
+RESTIC_REPOSITORY=b2:my-bucket:home          # or /mnt/usb/restic for a mounted USB drive
+# RESTIC_EXCLUDE="/srv/data/media/movies"    # e.g. leave out what you can download again
+```
+
+Then, with the cloud login given once (it's kept, root-only):
+
+```bash
+sudo RESTIC_ENV="B2_ACCOUNT_ID=… B2_ACCOUNT_KEY=…" /opt/ops-scripts/bootstrap.sh -c /opt/ops-scripts/clients/apps.env --only restic
+sudo cat /etc/ops-restic/password     # save it in your password manager NOW: without it, the copies can't be read
+sudo ops-restic backup                # the first copy (can take hours); afterwards nightly at 04:30
+```
+
+- A USB drive must be mounted (e.g. `/mnt/usb` in `/etc/fstab` with `nofail`). If it isn't,
+  the copy refuses to run instead of filling the system disk, and the audit shows it.
+- **Audit & fix** fails when the last copy failed or is more than 36 hours old; Enter copies now.
+- Once a week the copy also reads back 5% of the data to prove it's readable.
+- **Try a restore** once, so you know it works: `sudo ops-restic restore latest /tmp/restore /srv/data/photos`,
+  then look in `/tmp/restore/srv/data/photos`.

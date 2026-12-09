@@ -347,6 +347,30 @@ if [[ -x /opt/AdGuardHome/AdGuardHome ]]; then
   fi
 fi
 
+# --- Encrypted copies elsewhere (restic) ---------------------------------------------
+if [[ -r /etc/ops-restic/env ]]; then
+  heading "Copies elsewhere (restic)"
+  repo="$(sed -n 's/^RESTIC_REPOSITORY=//p' /etc/ops-restic/env)"
+  last=/var/lib/ops-scripts/restic-last
+  if [[ ! -r "$last" ]]; then
+    check warn restic.last "No copy made yet to $repo" restic-backup "Make the first copy now (can take long)"
+  else
+    t="$(sed -n 's/^time=//p' "$last")"; st="$(sed -n 's/^status=//p' "$last")"; msg="$(sed -n 's/^message=//p' "$last")"
+    age=$(( ($(date +%s) - ${t:-0}) / 3600 ))
+    if [[ "$st" != ok ]]; then
+      check fail restic.last "The last copy failed ${age}h ago: $msg" restic-backup "Try the copy again now (it prints why if it fails)"
+    elif (( age > 36 )); then
+      check fail restic.last "The last copy is ${age}h old (nightly copies stopped?)" restic-backup \
+        "Make a copy now; then check the timer: systemctl list-timers ops-restic.timer"
+    else
+      check pass restic.last "Last copy ${age}h ago to $repo"
+    fi
+  fi
+  if ! systemctl is-enabled --quiet ops-restic.timer 2>/dev/null; then
+    check warn restic.timer "Nightly copies are off (ops-restic.timer isn't enabled)" "" "Re-run the restic module"
+  fi
+fi
+
 # --- Tailscale --------------------------------------------------------------
 if command -v tailscale >/dev/null; then
   heading "Tailscale"

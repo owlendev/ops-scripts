@@ -267,7 +267,7 @@ func (p *pveRecipesPage) View() string {
 		box = append(box, r.Detail...)
 		var mods []string
 		for _, m := range []string{"system-update", "firewall", "ssh-hardening", "fail2ban", "auto-updates",
-			"docker", "app-proxy", "adguard", "tailscale", "dev-tools"} {
+			"docker", "app-proxy", "adguard", "restic", "tailscale", "dev-tools"} {
 			if r.uses(m) {
 				mods = append(mods, m)
 			}

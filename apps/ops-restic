@@ -1,0 +1,93 @@
+#!/usr/bin/env bash
+# ops-restic: encrypted copies of folders (e.g. /srv/data) to a USB drive or the cloud,
+# with restic. Set up by modules/89-restic.sh, which also runs it nightly (a systemd timer).
+#
+#   sudo ops-restic backup                      copy now (what the timer runs)
+#   sudo ops-restic snapshots                   list the copies
+#   sudo ops-restic restore latest /tmp/r [/srv/data/photos]   bring files back, into a folder
+#   sudo ops-restic check                       verify the copies can be read
+#   sudo ops-restic status                      how the last run went
+#   sudo ops-restic restic <args>               any restic command, with the settings loaded
+set -euo pipefail
+
+CONF="${OPS_RESTIC_CONF:-/etc/ops-restic/env}"              # override for tests only
+STATE="${OPS_RESTIC_STATE:-/var/lib/ops-scripts/restic-last}"
+if [[ -t 1 ]]; then R=$'\033[31m' G=$'\033[32m' Y=$'\033[33m' B=$'\033[1m' N=$'\033[0m'; else R="" G="" Y="" B="" N=""; fi
+ok()   { printf '%sOK%s   %s\n' "$G" "$N" "$*"; }
+warn() { printf '%sWARN%s %s\n' "$Y" "$N" "$*" >&2; }
+fail() { # what how
+  printf '%sFAIL%s %s\n     How to fix: %s\n' "$R" "$N" "$1" "$2" >&2
+  [[ "${RECORD:-0}" == 1 ]] && record failed "$1"
+  exit 1
+}
+record() { mkdir -p "$(dirname "$STATE")"; printf 'time=%s\nstatus=%s\nmessage=%s\n' "$(date +%s)" "$1" "$2" > "$STATE"; }
+
+[[ "$(id -u)" == 0 || -n "${OPS_RESTIC_CONF:-}" ]] || exec sudo "$0" "$@"
+[[ -r "$CONF" ]] || fail "ops-restic isn't set up here" "Enable the restic module: ENABLE_RESTIC=yes and RESTIC_REPOSITORY=… in this machine's settings, then run it"
+set -a
+# shellcheck disable=SC1090
+. "$CONF"
+set +a
+
+# A repository on a local path must be on another drive: if that drive isn't mounted, the
+# copy would quietly fill the system disk instead.
+repo_reachable() {
+  [[ "$RESTIC_REPOSITORY" == /* ]] || return 0
+  local d="$RESTIC_REPOSITORY"
+  while [[ ! -e "$d" ]]; do d="$(dirname "$d")"; done
+  [[ "$(findmnt -n -o TARGET -T "$d")" != / ]]
+}
+
+cmd="${1:-help}"; shift || true
+case "$cmd" in
+  backup)
+    RECORD=1
+    repo_reachable || fail "$RESTIC_REPOSITORY isn't on a mounted drive (the USB drive unplugged?)" \
+      "Plug it in and mount it (check: findmnt -T ${RESTIC_REPOSITORY%/*}), then: sudo ops-restic backup"
+    read -ra paths <<< "${OPS_RESTIC_PATHS:-}"
+    have=()
+    for p in "${paths[@]}"; do
+      if [[ -e "$p" ]]; then have+=("$p"); else warn "$p doesn't exist here: skipped"; fi
+    done
+    (( ${#have[@]} )) || fail "None of the folders to copy exist: ${OPS_RESTIC_PATHS:-none}" "Set RESTIC_PATHS in this machine's settings and re-run the restic module"
+    excl=(--exclude-caches)
+    read -ra ex <<< "${OPS_RESTIC_EXCLUDE:-}"
+    for e in "${ex[@]}"; do excl+=(--exclude "$e"); done
+    printf '%sCopying%s %s to %s\n' "$B" "$N" "${have[*]}" "$RESTIC_REPOSITORY"
+    restic backup --tag ops --host "$(hostname -s)" "${excl[@]}" "${have[@]}" ||
+      fail "restic backup failed (see above)" "Can this machine reach $RESTIC_REPOSITORY? Try: sudo ops-restic snapshots"
+    read -ra keep <<< "${OPS_RESTIC_KEEP:---keep-daily 7 --keep-weekly 4 --keep-monthly 6}"
+    restic forget --tag ops --host "$(hostname -s)" "${keep[@]}" --prune ||
+      fail "Removing old copies failed (the new copy was made)" "Try again: sudo ops-restic restic forget --prune ${keep[*]}"
+    # Once a week, read back part of the data to prove the copies are readable.
+    if [[ "$(date +%u)" == 7 ]]; then
+      restic check --read-data-subset 5% || fail "The weekly check found a problem with the copies" "See above; then: sudo ops-restic check"
+    fi
+    record ok "copied ${have[*]}"
+    ok "Copied ${have[*]} to $RESTIC_REPOSITORY"
+    ;;
+  snapshots) restic snapshots "$@" ;;
+  restore)
+    snap="${1:-}"; target="${2:-}"; only="${3:-}"
+    [[ -n "$snap" && -n "$target" ]] || fail "Usage: ops-restic restore <snapshot|latest> <folder> [path inside]" \
+      "e.g. sudo ops-restic restore latest /tmp/restore /srv/data/photos  (list them: sudo ops-restic snapshots)"
+    [[ "$target" != / ]] || fail "Restoring straight over / isn't allowed" "Restore into an empty folder, look, then copy what you need back"
+    args=(--target "$target"); [[ -n "$only" ]] && args+=(--include "$only")
+    restic restore "$snap" "${args[@]}"
+    ok "Restored into $target (the files keep their full paths inside it)"
+    ;;
+  check) restic check "$@" ;;
+  status)
+    if [[ -r "$STATE" ]]; then
+      t="$(sed -n 's/^time=//p' "$STATE")"
+      echo "Last run: $(date -d "@$t" '+%Y-%m-%d %H:%M') — $(sed -n 's/^status=//p' "$STATE"): $(sed -n 's/^message=//p' "$STATE")"
+    else
+      echo "Never run yet. Run now: sudo ops-restic backup"
+    fi
+    echo "Next run: $(systemctl list-timers ops-restic.timer --no-legend 2>/dev/null | awk '{print $1, $2, $3}')"
+    echo "Repository: $RESTIC_REPOSITORY"
+    ;;
+  restic) restic "$@" ;;
+  help|-h|--help) sed -n '2,11p' "$0" | sed 's/^# \{0,1\}//' ;;
+  *) fail "Unknown command: $cmd" "See: ops-restic help" ;;
+esac

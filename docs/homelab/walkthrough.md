@@ -291,7 +291,8 @@ not the only home for anything precious. Re-check every few months; replace if i
    disk mounts at boot.
 
 **Not yet backed up:** `/srv/data` (media, photos, Nextcloud files). Give it its own copy
-(USB drive or cloud) before you delete originals from phones.
+(USB drive or cloud) before you delete originals from phones: the `restic` module does that,
+see [Copies elsewhere](README.md#copies-elsewhere-restic).
 
 ## 10. Apps: one line each
 

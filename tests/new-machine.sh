@@ -27,6 +27,7 @@ esac; exit 0'
 mock pvesh 'path="$2"
 [[ "$1" == get ]] || { echo "pvesh $*" >> "$T/calls.log"; exit 0; }
 case "$path" in
+  /cluster/backup) if [ -e "$T/backup-all" ]; then echo "[{\"id\":\"b1\",\"all\":1,\"schedule\":\"02:00\",\"storage\":\"hdd\"}]"; else echo "[]"; fi ;;
   */firewall/rules) echo "[{\"pos\":0,\"comment\":\"ops-scripts: SSH\"},{\"pos\":1,\"comment\":\"mine\"},{\"pos\":2,\"comment\":\"ops-scripts: ping\"}]" ;;
   /cluster/firewall/options) echo "{\"enable\":0}" ;;
   /cluster/resources)
@@ -38,6 +39,7 @@ case "$path" in
   */network) echo "[{\"iface\":\"vmbr0\",\"cidr\":\"192.0.2.10/24\",\"gateway\":\"192.0.2.1\"}]" ;;
   */storage)
     if [[ " $* " == *" vztmpl "* ]]; then echo "[{\"storage\":\"local\"}]"
+    elif [[ " $* " == *" backup "* ]]; then echo "[{\"storage\":\"local\",\"avail\":9},{\"storage\":\"hdd\",\"avail\":5}]"
     else echo "[{\"storage\":\"local-lvm\",\"avail\":100000000000}]"; fi ;;
   *) echo "[]" ;;
 esac'
@@ -108,6 +110,8 @@ expect "firewall: DNS opened for tcp and udp" 'grep -q "lxc/202/firewall/rules .
 expect "firewall: old ops rules replaced, yours kept" 'grep -q "pvesh delete .*/lxc/202/firewall/rules/2" "$T/calls.log" && grep -q "pvesh delete .*/lxc/202/firewall/rules/0" "$T/calls.log" && ! grep -q "lxc/202/firewall/rules/1" "$T/calls.log"'
 expect "firewall: warns the datacenter firewall is off" 'grep -q "off for the whole datacenter" "$T/out"'
 
+expect "no backup job: says so after creating" 'grep -q "No nightly Proxmox backup includes" "$T/out"'
+
 new lxc plain 203 192.0.2.5/24; rc=$?
 expect "create plain LXC: no /dev/net/tun" '! grep -q "dev/net/tun" "$T/lxc/203.conf"'
 
@@ -138,6 +142,12 @@ run --remove 200 --destroy; rc=$?
 expect "remove --destroy: finishes" '[[ $rc == 0 ]]'; [[ $rc == 0 ]] || show_out
 expect "remove --destroy: destroyed in Proxmox" 'grep -q "pct destroy 200" "$T/calls.log"'
 expect "remove --destroy: warns that dns2 copied it" 'grep -q "dns2 copied its settings" "$T/out"'
+
+run --backup-job; rc=$?
+expect "--backup-job: creates one on the backup disk, not local" '[[ $rc == 0 ]] && grep -q "pvesh create /cluster/backup --id ops-nightly .*--storage hdd --all 1" "$T/calls.log"'
+touch "$T/backup-all"; : > "$T/calls.log"
+run --backup-job; rc=$?
+expect "--backup-job: leaves an existing all-machines job alone" '[[ $rc == 0 ]] && grep -q "already backs up every machine: b1" "$T/out" && ! grep -q "create /cluster/backup" "$T/calls.log"'
 
 echo
 if (( FAILS )); then echo "$FAILS check(s) failed"; exit 1; fi
