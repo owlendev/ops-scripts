@@ -8,7 +8,7 @@ set -euo pipefail
 # shellcheck source=../lib/common.sh
 . "$(dirname "$0")/../lib/common.sh"
 require_root; require_supported_os; load_config
-ensure_packages curl jq ca-certificates bind9-dnsutils
+ensure_packages curl jq ca-certificates bind9-dnsutils ndisc6   # dig, rdisc6: for checks/audit.sh
 
 DIR=/opt/AdGuardHome
 BIN="$DIR/AdGuardHome"

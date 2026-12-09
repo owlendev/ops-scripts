@@ -9,7 +9,7 @@ its section (git history keeps the record).
 For reviewing at a glance. The numbers match the sections below.
 
 **Fix first**
-- [ ] 1. IPv6 DNS from the router breaks `home.internal`
+- [ ] 1. IPv6 DNS from the router breaks `home.internal` (now detected by the audit; a stable address is open)
 - [ ] 2. Backups: the Proxmox side (vzdump job, `/srv/data`, off-site copy, live DB dumps, a tested restore)
 
 **Smaller fixes**
@@ -33,11 +33,15 @@ For reviewing at a glance. The numbers match the sections below.
 The STC router announces its own DNS over IPv6, apart from the DHCP (IPv4) setting.
 Devices then ask it for `*.home.internal`, get "doesn't exist", and every local name
 fails at random. Today's workaround: AdGuard's IPv6 address as the router's IPv6 DNS,
-but that address carries STC's prefix, which can change. Options:
-- give the AdGuard LXC a stable IPv6 the router can announce (a ULA like `fd00::2`, if
-  the router offers ULA), or announce no IPv6 DNS at all if the router allows it;
-- `ops-app doctor` (or a check on the dns machine) warns when a device-facing DNS answer
-  for `ca.home.internal` is missing, and prints AdGuard's current IPv6 address.
+but that address carries STC's prefix, which can change.
+
+**Detected now:** the audit on the AdGuard machine (`adguard.ipv6`) reads the router's
+announcement, asks the server it names for a local name, fails if it doesn't know it, and
+prints AdGuard's current IPv6 address. **Still open:** an address that doesn't change, so the
+router setting never needs redoing. Give the AdGuard LXC a ULA like `fd00::2` (Proxmox:
+`ip6=` on its network card) and announce that, if the router lets you set any IPv6 DNS and
+devices can reach it (they need a route to `fd00::/64`, which the router must announce).
+Or announce no IPv6 DNS at all, if the router allows it. Both need trying on the STC router.
 
 ### 2. Backups: the Proxmox side
 App-level backups now exist (`ops-app backup`, nightly, including Caddy's CA). What's

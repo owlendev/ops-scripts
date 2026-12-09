@@ -272,7 +272,7 @@ if [[ -x /opt/AdGuardHome/AdGuardHome ]]; then
     check fail adguard.service "AdGuard Home isn't running: devices using it get no DNS" adguard-start "Restart AdGuard Home"
   fi
   if ! command -v dig >/dev/null; then
-    check warn adguard.dig "Can't test DNS answers: dig is missing" install-dig "Install dig (bind9-dnsutils)"
+    check warn adguard.dig "Can't test DNS answers: dig is missing" install-dns-tools "Install the DNS test tools (dig, rdisc6)"
   else
     if [[ -n "$(dig +short +time=2 +tries=1 debian.org A @127.0.0.1 2>/dev/null | grep -E '^[0-9.]+$' | head -1)" ]]; then
       check pass adguard.dns "Answers DNS on port 53"
@@ -295,6 +295,45 @@ if [[ -x /opt/AdGuardHome/AdGuardHome ]]; then
       else
         check fail adguard.rewrites "Local names answer wrongly: ${wrong% }" adguard-rewrites \
           "Put back the rewrites ops-scripts set (ADGUARD_REWRITES)"
+      fi
+    fi
+
+    # The router also hands devices a DNS server over IPv6 (router advertisements), apart
+    # from DHCP. If that one doesn't know the local names, they fail now and then.
+    if ! command -v rdisc6 >/dev/null; then
+      check warn adguard.ipv6 "Can't check the DNS server your router announces over IPv6: rdisc6 is missing" \
+        install-dns-tools "Install the DNS test tools (dig, rdisc6)"
+    else
+      iface="$(ip -o route show default 2>/dev/null | awk '{ print $5; exit }')"
+      ra="$(rdisc6 -1 -r 2 -w 1500 "${iface:-eth0}" 2>/dev/null || true)"
+      mapfile -t ra_dns < <(sed -n 's/^ *Recursive DNS server *: *//p' <<< "$ra" | sort -u)
+      own6="$(ip -6 -o addr show scope global 2>/dev/null | awk '{ sub(/\/.*/, "", $4); print $4 }' | tr '\n' ' ')"
+      # A name to ask: the first local name ops set, else just this machine's own address.
+      probe=""; want=""
+      if [[ -s /var/lib/ops-scripts/adguard-rewrites ]]; then
+        probe="$(head -1 /var/lib/ops-scripts/adguard-rewrites)"; want="${probe#*=}"; probe="${probe%%=*}"; probe="${probe/\*/ops-audit}"
+      fi
+      if [[ -z "$ra" ]]; then
+        detail "IPv6: no router advertisement heard (no IPv6 on this network?)"
+      elif (( ${#ra_dns[@]} == 0 )); then
+        check pass adguard.ipv6 "Your router announces no DNS server over IPv6 (devices use the DHCP one: this)"
+      else
+        bad6=""
+        for s in "${ra_dns[@]}"; do
+          [[ " $own6 " == *" $s "* ]] && continue
+          if [[ -n "$probe" ]]; then
+            got="$(dig +short +time=2 +tries=1 "$probe" A @"$s" 2>/dev/null | tr '\n' ' ')"
+            [[ " $got" == *" $want "* ]] && continue   # e.g. a second AdGuard that copies this one
+          fi
+          bad6+="$s "
+        done
+        if [[ -z "$bad6" ]]; then
+          check pass adguard.ipv6 "The DNS server your router announces over IPv6 knows the local names (${ra_dns[*]})"
+        else
+          check fail adguard.ipv6 "Your router announces another DNS server over IPv6 (${bad6% }): devices that ask it get 'doesn't exist' for local names, now and then" "" \
+            "On the router's IPv6/LAN page, announce no DNS server over IPv6, or this machine's address: ${own6:-<none: this machine has no global IPv6>}(this changes when your ISP changes the prefix; this check will tell you)"
+        fi
+        detail "this machine's IPv6: ${own6:-none}"
       fi
     fi
   fi

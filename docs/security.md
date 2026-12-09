@@ -66,7 +66,7 @@ Options → Firewall: Yes**). Proxmox then still allows its web UI (8006) and SS
 - Docker containers publishing ports that UFW doesn't allow (Docker bypasses UFW). Ports UFW allows anyway, like 80/443 on a reverse proxy, are fine.
 - nginx version hiding
 - the app proxy (where it runs): Caddy running with a valid config, no other container publishing ports, the root certificate exported for `http://ca.<domain>`
-- AdGuard Home (where it runs): the service is up, it answers DNS on port 53, the local names ops-scripts set (`ADGUARD_REWRITES`) answer with the right address, and on a second DNS server, that copying from the first one runs
+- AdGuard Home (where it runs): the service is up, it answers DNS on port 53, the local names ops-scripts set (`ADGUARD_REWRITES`) answer with the right address, that the DNS server your router announces over IPv6 knows them too, and on a second DNS server, that copying from the first one runs
 - whether Tailscale is connected
 - whether IMDSv2 is enforced (on EC2)
 

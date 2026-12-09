@@ -158,6 +158,10 @@ and the browser shows `DNS_PROBE_...`, seemingly at random.
   See [12](#12-when-something-breaks) when names suddenly fail.
 
 Check on a laptop: `resolvectl dns` should list only AdGuard (`192.168.1.2`, and its IPv6).
+Or let the dns machine check it: **Audit & fix** there (`sudo /opt/ops-scripts/checks/audit.sh`)
+listens for the router's IPv6 announcement and asks the DNS server it names for a local
+name. It fails when that server doesn't know it, and prints AdGuard's current IPv6 address
+to put in the router (so a changed STC prefix shows up there too).
 
 ## 5. The apps machine (apps)
 

@@ -10,4 +10,5 @@
 | `ec2-launch.sh`: SSH never comes up | Your IP changed since the security group was created. Update the SSH rule or pass `--ssh-cidr` |
 | An app's certificate is valid for only a day | Normal with `PROXY_TLS=internal`: Caddy gives each app a certificate for ~12 hours and renews it by itself. What you install on each device is the **root** from `http://ca.<domain>`, which lasts 10 years. See `ops-app ca` |
 | The browser warns about an app's certificate | The root isn't installed on that device (or Firefox, which keeps its own list): install it from `http://ca.<domain>` |
+| Local names (`*.home.internal`) fail now and then (`DNS_PROBE_...`) | Usually the router announcing its own DNS over IPv6. Run the audit on the AdGuard machine: the **AdGuard** section says which server the router announces and what to set instead |
 | Full log | `/var/log/ops-bootstrap.log` |

@@ -31,7 +31,7 @@ Fixes:
   adguard-start         Restart AdGuard Home
   adguard-rewrites      Put back the AdGuard rewrites ops-scripts set (ADGUARD_REWRITES)
   adguard-sync-start    Restart adguardhome-sync (second DNS server copying the first)
-  install-dig           Install dig (bind9-dnsutils), used to test DNS answers
+  install-dns-tools     Install dig and rdisc6, used to test DNS answers
   tool NAME...          Install these CLI/dev tools again and check that they work,
                         e.g. tool lazygit herdr
 EOF
@@ -147,7 +147,7 @@ case "$fix" in
     systemctl is-active --quiet adguardhome-sync || die_fix "adguardhome-sync didn't stay up" "See why: journalctl -u adguardhome-sync -n 30 (wrong password for the first AdGuard? set ADGUARD_SYNC_PASSWORD and re-run the adguard module)"
     ok "adguardhome-sync restarted"
     ;;
-  install-dig) ensure_packages bind9-dnsutils; ok "dig installed" ;;
+  install-dns-tools) ensure_packages bind9-dnsutils ndisc6; ok "dig and rdisc6 installed" ;;
   adguard-rewrites)
     # Re-run the adguard module with this machine's own settings, so nothing else changes.
     own="$OPS_ROOT/clients/$(hostname -s).env"
