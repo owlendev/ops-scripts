@@ -25,6 +25,7 @@ export OPS_ROOT
 . "$OPS_ROOT/lib/common.sh"
 
 STATE="${OPS_PVE_STATE:-/etc/ops-scripts/machines}"   # override for tests only
+LXC_CONF_DIR="${OPS_PVE_LXC_CONF:-/etc/pve/lxc}"        # override for tests only
 HOSTKEY="$(dirname "$STATE")/id_ed25519"
 NODE="$(hostname -s)"
 export LC_ALL=C.UTF-8
@@ -73,6 +74,7 @@ guest_status() { if [[ "$2" == lxc ]]; then pct status "$1" 2>/dev/null | awk '{
 # Each machine's settings file (on this host).
 machine_files() { ls "$STATE"/*.env 2>/dev/null || true; }
 mget() { # file key -> value (the file is ours, so sourcing it in a subshell is safe)
+  # shellcheck disable=SC1090
   ( set +u; set -a; . "$1" >/dev/null 2>&1; eval "printf '%s' \"\${$2:-}\"" )
 }
 has_feature() { [[ "$(mget "$1" "ENABLE_$2")" =~ ^(yes|y|true|1|on)$ ]]; }
@@ -152,9 +154,9 @@ adguard_rewrite() {
 }
 
 # --- Tailscale in an LXC: pass the host's /dev/net/tun in ---------------------------------
-has_tun() { grep -q '^lxc.mount.entry: /dev/net/tun ' "/etc/pve/lxc/$ID.conf" 2>/dev/null; }
+has_tun() { grep -q '^lxc.mount.entry: /dev/net/tun ' "$LXC_CONF_DIR/$ID.conf" 2>/dev/null; }
 add_tun() { # returns 1 if it was there already
-  local f="/etc/pve/lxc/$ID.conf" tmp
+  local f="$LXC_CONF_DIR/$ID.conf" tmp
   has_tun && return 1
   tmp="$(mktemp)"
   # Into the main section: before the first [snapshot] section, if there is one.
@@ -235,7 +237,7 @@ cmd_info() {
     fi
     machines="$(jq -c --arg id "$(mget "$f" PVE_ID)" --arg name "$(mget "$f" PVE_NAME)" --arg kind "$(mget "$f" PVE_KIND)" \
       --arg ip "$(mget "$f" PVE_IP)" --arg recipe "$(mget "$f" PVE_RECIPE)" --arg user "$(mget "$f" ADMIN_USER)" \
-      --arg domain "$(mget "$f" APPS_DOMAIN)" --arg done "$(mget "$f" PVE_DONE)" --arg state "$state" \
+      --arg domain "$(mget "$f" APPS_DOMAIN)" --arg "done" "$(mget "$f" PVE_DONE)" --arg state "$state" \
       --arg syncfrom "$(mget "$f" ADGUARD_SYNC_FROM)" \
       --argjson adguard "$(has_feature "$f" ADGUARD && echo true || echo false)" \
       --argjson proxy "$(has_feature "$f" APP_PROXY && echo true || echo false)" \

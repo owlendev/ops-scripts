@@ -1,0 +1,32 @@
+# Checks every push and pull request: the bash scripts (syntax and shellcheck), the
+# Proxmox machine script against stand-ins (tests/new-machine.sh), and the UI's Go code.
+# The same, locally: tools/check.sh
+name: checks
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  scripts:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install shellcheck-py==0.11.0.1   # pinned, so new warnings come with a deliberate upgrade
+      - run: tools/check.sh scripts
+
+  ui:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: tui/go.mod
+      - run: tools/check.sh go

@@ -43,7 +43,10 @@ ops-scripts/
 ├── tools/                  # Run FROM YOUR MACHINE, not on the server
 │   ├── ec2-launch.sh       # Security group + instance + bootstrap
 │   ├── ec2-terminate.sh    # Remove everything ec2-launch.sh created
-│   └── push-and-run.sh     # Copy repo to any server over SSH, open the UI (or bootstrap with -c)
+│   ├── push-and-run.sh     # Copy repo to any server over SSH, open the UI (or bootstrap with -c)
+│   └── check.sh            # The checks CI runs: syntax, shellcheck, tests, go vet
+├── tests/
+│   └── new-machine.sh      # proxmox/new-machine.sh against stand-ins for pct/qm/pvesh
 └── examples/               # Starting points for client configs
     ├── web-server.env
     ├── docker-host.env
@@ -73,6 +76,22 @@ tui/build.sh          # builds bin/ops-linux-amd64 and bin/ops-linux-arm64 (need
 
 The UI uses Charm's [Bubble Tea](https://github.com/charmbracelet/bubbletea), [huh](https://github.com/charmbracelet/huh) and [Lip Gloss](https://github.com/charmbracelet/lipgloss). Each screen is one file in `tui/`: `audit.go`, `setup.go`, `run.go`, `pages.go`. To add a check with a fix, add a `check` line in `checks/audit.sh` and a case in `checks/fix.sh`. The UI picks it up automatically.
 
+
+## Checks (CI)
+
+`.github/workflows/checks.yml` runs on every push and pull request. Run the same before pushing:
+
+```bash
+tools/check.sh            # everything (or: scripts / go)
+```
+
+- **bash -n** and **shellcheck** (warnings and errors; settings in `.shellcheckrc`) on every script.
+  CI pins shellcheck's version, so a newer one's new warnings arrive as a deliberate upgrade.
+- **`tests/new-machine.sh`**: runs `proxmox/new-machine.sh` with stand-ins for Proxmox's
+  commands (`pct`, `qm`, `pvesh`, `pveam`) in a temporary folder, and checks that creating,
+  listing, linking AdGuard names, the second DNS server, `/dev/net/tun`, and removing machines
+  do what they should. Add a check there when you change that script.
+- **gofmt** and **go vet** for the UI.
 
 ## The docs website
 

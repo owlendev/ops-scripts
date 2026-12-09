@@ -259,7 +259,8 @@ cmd_new() {
   [[ -e "$d/compose.yml" ]] && die "$d already exists. Use: ops-app up $name"
   need_docker
 
-  # template.conf: SERVICE, PORT, NOTE
+  # template.conf: SERVICE, PORT, NOTE (SERVICE is local so a template can't leak it)
+  # shellcheck disable=SC2034
   local SERVICE=app PORT=80 NOTE="" HOOK="" DIRS="" DIR_OWNER="" DIR_MODE=""
   # shellcheck disable=SC1091
   [[ -f "$t/template.conf" ]] && . "$t/template.conf"
@@ -380,7 +381,7 @@ cmd_remove() {
   if [[ -f "$d/compose.yml" ]]; then
     kept="$(grep -oE "^\s*- $DATA/[^:]+" "$d/compose.yml" | sed 's/^\s*- //' | sort -u | tr '\n' ' ' || true)"
   fi
-  rm -rf "$d" "$(meta_file "$name")" "$KEYS/$name" "$KEYS/$name.pub"
+  rm -rf "$d" "$(meta_file "$name")" "${KEYS:?}/$name" "${KEYS:?}/$name.pub"
   ok "Removed $name"
   [[ -n "$kept" ]] && info "Its files are still on the data disk: $kept(delete them yourself if you don't want them: sudo rm -rf <folder>)"
   return 0

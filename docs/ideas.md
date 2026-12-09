@@ -12,7 +12,6 @@ For reviewing at a glance. The numbers match the sections below.
 - [ ] 1. IPv6 DNS from the router breaks `home.internal`
 - [ ] 2. Backups: the Proxmox side (vzdump job, `/srv/data`, off-site copy, live DB dumps, a tested restore)
 - [ ] 3. Firewall for LXCs, done by Proxmox
-- [ ] 4. Lint scripts in CI (needs shellcheck)
 
 **Smaller fixes**
 - [ ] Try the new machine, DNS and Tailscale features on the real setup
@@ -61,13 +60,6 @@ Better: let a recipe list its open ports (e.g. `PVE_FIREWALL_ALLOW="22/tcp 53 80
 and have `new-machine.sh` turn on the Proxmox firewall for that guest with those rules
 (`pvesh` under `/nodes/<node>/lxc/<id>/firewall`). It then works the same whether or
 not UFW works inside.
-
-### 4. Lint scripts in CI
-CI runs `go vet` only when the UI changes. Nothing checks the bash scripts, and
-shellcheck wasn't available when this work was written. Add a workflow on every push:
-`shellcheck -x` on `bootstrap.sh setup.sh lib/ modules/ checks/ proxmox/ apps/ops-app`,
-`bash -n`, `go vet`, and a dry run of `new-machine.sh` against mocks of `pct`/`qm`/`pvesh`
-(the ones used during development are easy to rebuild).
 
 ## Smaller fixes
 
