@@ -46,10 +46,20 @@ the module stops and says what to add.
 **Key expiry, subnet routes and split DNS without the admin console.** Key expiry must be
 turned off for a server, a subnet router's routes (`TAILSCALE_ADVERTISE_ROUTES`) must be
 approved, and split DNS (`TAILSCALE_SPLIT_DNS`, e.g. `"home.internal=192.168.1.2"`) must be
-set in the admin console. With an API key the module does all three: **Settings → Keys → Generate API key**, then pass it at run time like the
-auth key (`sudo TAILSCALE_API_KEY=tskey-api-xxxx ./bootstrap.sh … --only tailscale`). API
-keys expire after 1–90 days, so don't save one in a file. Without a key, the module prints
-what to click.
+set in the admin console. With an **OAuth client** the module does all three, and the client
+doesn't expire, so make it once and keep the secret in your password manager:
+
+1. Admin console → **Settings → OAuth clients → Generate OAuth client**, with these scopes, all
+   **Write**: **Devices → Core** (it asks for a tag; pick any you own, e.g. `tag:server`),
+   **Devices → Routes**, and **DNS**.
+2. Put the client ID in the machine's settings: `TAILSCALE_OAUTH_CLIENT_ID=k…`.
+3. Pass the secret at run time like the auth key:
+   `sudo TAILSCALE_OAUTH_CLIENT_SECRET=tskey-client-xxxx ./bootstrap.sh … --only tailscale`.
+
+The module trades the client for an access token that lasts an hour and uses it for the three
+steps. Don't save the secret on the server: it can change every device in the tailnet. An
+**API key** also works (**Settings → Keys → Generate API key**, `TAILSCALE_API_KEY=tskey-api-xxxx`),
+but it expires after 1–90 days. With neither, the module prints what to click.
 
 ## 3. Use it
 

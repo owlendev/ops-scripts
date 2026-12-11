@@ -62,7 +62,8 @@ All variables are in `config/default.env`. The main ones:
 | `CERTBOT_DOMAINS` / `CERTBOT_EMAIL` | empty | Request a Let's Encrypt cert (DNS must already point to the server) |
 | `TAILSCALE_ADVERTISE_ROUTES` | empty | Subnet router: LAN addresses tailnet devices may reach, e.g. `"192.168.1.50/32 192.168.1.2/32"` |
 | `TAILSCALE_SPLIT_DNS` | empty | Split DNS for the tailnet: `domain=server` pairs, e.g. `"home.internal=192.168.1.2"` (several servers: `=192.168.1.2,192.168.1.3`) |
-| `TAILSCALE_API_KEY` | empty | With it, the module turns off key expiry for the server, approves the routes above and sets the split DNS itself. A **secret** that expires (1–90 days) |
+| `TAILSCALE_OAUTH_CLIENT_ID` / `TAILSCALE_OAUTH_CLIENT_SECRET` | empty | An OAuth client: the module turns off key expiry for the server, approves the routes above and sets the split DNS itself. Doesn't expire. The secret (`tskey-client-…`) is a **secret**: give it at run time. See [Tailscale](tailscale.md#2-add-a-server) |
+| `TAILSCALE_API_KEY` | empty | The same with an API key instead. A **secret** that expires (1–90 days) |
 | `APPS_DOMAIN` | `home.internal` | Apps get `https://<name>.<this>` |
 | `APPS_DIR` | `/srv/apps` | One folder per app |
 | `PROXY_TLS` | `internal` | `internal` (Caddy's CA, trust once per device) or `cloudflare` (real certificates) |

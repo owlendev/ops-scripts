@@ -106,7 +106,7 @@ You don't need Kontor's own Tailscale container for this. Run Tailscale **once, 
 2. Tailscale admin console → **Machines** → the VM → **Edit route settings** → approve both routes, and **Disable key expiry**.
 3. **DNS** → **Add nameserver** → Custom → `192.168.1.2` → **Restrict to domain** `home.internal`.
 
-   Steps 2 and 3 can be done for you: add `TAILSCALE_SPLIT_DNS="home.internal=192.168.1.2"` to the same file, and run step 1's command with an API key in front: `sudo TAILSCALE_API_KEY=tskey-api-… /opt/ops-scripts/bootstrap.sh …`. See [Tailscale](../tailscale.md#2-add-a-server).
+   Steps 2 and 3 can be done for you: add `TAILSCALE_SPLIT_DNS="home.internal=192.168.1.2"` to the same file, and add `TAILSCALE_OAUTH_CLIENT_ID=…` from an OAuth client, and run step 1's command with its secret in front: `sudo TAILSCALE_OAUTH_CLIENT_SECRET=tskey-client-… /opt/ops-scripts/bootstrap.sh …` (an API key, `TAILSCALE_API_KEY=tskey-api-…`, works too but expires). See [Tailscale](../tailscale.md#2-add-a-server).
 4. On your phone, install Tailscale and the root certificate. `https://kontor.home.internal` now works away from home too, with the same name and certificate as on the LAN.
 
 Caddy already allows Tailscale addresses (`100.64.0.0/10`), so there's nothing to change there.

@@ -14,7 +14,6 @@ For reviewing at a glance. The numbers match the sections below.
 
 **Smaller fixes**
 - [ ] Try the new machine, DNS and Tailscale features on the real setup
-- [ ] The Tailscale API key expires
 - [ ] `PROXY_TLS=cloudflare` is untested
 - [ ] Deploys need the TUI or a shell (no webhook)
 - [ ] `ops-app deploy` guesses `.env` values from names
@@ -61,10 +60,7 @@ includes), and encrypted copies of `/srv/data` and `/srv/backups` elsewhere (the
   a second AdGuard machine (`dns2`) copying the first (adguardhome-sync), `/dev/net/tun` for
   Tailscale in an LXC, the Proxmox firewall for containers, `--backup-job`, the `restic`
   module (only tested with a stand-in restic), the Tailscale API steps
-  (`TAILSCALE_API_KEY`), and the new audit checks for Caddy and AdGuard. Each prints how to fix it when it fails; remove this line once they've run.
-- **The Tailscale API key expires** (1–90 days), so it's given at run time, not saved. An OAuth
-  client (Settings → OAuth clients) doesn't expire and can be limited to devices and DNS; the
-  module could take one instead.
+  (`TAILSCALE_API_KEY`, and the OAuth client `TAILSCALE_OAUTH_CLIENT_*`), and the new audit checks for Caddy and AdGuard. Each prints how to fix it when it fails; remove this line once they've run.
 - **`PROXY_TLS=cloudflare` is untested**: the xcaddy build and DNS challenge haven't
   been run. Also: this Caddy version has no `prefer_wildcard`, so each app gets its
   own certificate, and with real certificates every app name shows up in public

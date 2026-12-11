@@ -73,31 +73,51 @@ fi
 
 name="$(tailscale status --json 2>/dev/null | jq -r '.Self.DNSName // empty' 2>/dev/null | sed 's/\.$//' || true)"
 
-# --- The admin console steps, through Tailscale's API (only with TAILSCALE_API_KEY) ---
+# --- The admin console steps, through Tailscale's API ---
+# Either an OAuth client (doesn't expire; TAILSCALE_OAUTH_CLIENT_ID + _SECRET) or an API key
+# (TAILSCALE_API_KEY, expires in 1-90 days). Secrets go to curl through stdin/a pipe, never
+# its command line, so they don't show up in ps.
+ts_auth=""
+ts_how="give a Tailscale OAuth client or API key"
 ts_api() { # method path [json]
-  curl -fsS --max-time 20 -u "$TAILSCALE_API_KEY:" -X "$1" ${3:+-H 'Content-Type: application/json' -d "$3"} \
-    "https://api.tailscale.com/api/v2/$2"
+  curl -fsS --max-time 20 -K <(printf 'header = "Authorization: Bearer %s"\n' "$ts_auth") \
+    -X "$1" ${3:+-H 'Content-Type: application/json' -d "$3"} "https://api.tailscale.com/api/v2/$2"
 }
 split=()
 for pair in $TAILSCALE_SPLIT_DNS; do
   [[ "$pair" == *=* ]] || die_fix "TAILSCALE_SPLIT_DNS entry '$pair' must look like domain=server" "e.g. TAILSCALE_SPLIT_DNS=\"home.internal=192.168.1.2\""
   split+=("$pair")
 done
-if [[ -n "$TAILSCALE_API_KEY" ]]; then
+if [[ -n "$TAILSCALE_OAUTH_CLIENT_SECRET" ]]; then
+  ensure_packages jq
+  [[ -n "$TAILSCALE_OAUTH_CLIENT_ID" ]] || die_fix "TAILSCALE_OAUTH_CLIENT_SECRET is set but TAILSCALE_OAUTH_CLIENT_ID isn't" \
+    "Copy the client ID shown next to the secret (admin console → Settings → OAuth clients) into TAILSCALE_OAUTH_CLIENT_ID"
+  # An access token lasts an hour, plenty for the steps below.
+  ts_auth="$(printf 'client_id=%s&client_secret=%s' "$TAILSCALE_OAUTH_CLIENT_ID" "$TAILSCALE_OAUTH_CLIENT_SECRET" \
+    | curl -fsS --max-time 20 --data-binary @- https://api.tailscale.com/api/v2/oauth/token 2>/dev/null \
+    | jq -r '.access_token // empty' 2>/dev/null || true)"
+  if [[ -z "$ts_auth" ]]; then
+    warn "Tailscale didn't accept the OAuth client (wrong ID or secret, or the client was deleted?)"
+    hint "Check both in admin console → Settings → OAuth clients (make a new one if the secret is lost). Meanwhile do the steps by hand: they're printed below."
+  fi
+elif [[ -n "$TAILSCALE_API_KEY" ]]; then
+  ts_auth="$TAILSCALE_API_KEY"
+fi
+if [[ -n "$ts_auth" ]]; then
   ensure_packages jq
   node="$(tailscale status --json | jq -r '.Self.ID // empty')"
   # A server shouldn't drop off the tailnet when its login expires (180 days).
   if ts_api POST "device/$node/key" '{"keyExpiryDisabled": true}' >/dev/null; then
     ok "Key expiry disabled for this server"
   else
-    warn "Couldn't reach Tailscale's API with TAILSCALE_API_KEY (expired, or not an admin's key?)"
-    hint "Make a new one: admin console → Settings → Keys → Generate API key. Meanwhile do the steps by hand (they're printed when no key is set)."
+    warn "Couldn't turn off key expiry through Tailscale's API (API key expired or not an admin's, or the OAuth client lacks Devices → Core write?)"
+    hint "Disable it by hand: admin console → Machines → ${name:-this machine} → Disable key expiry. For next time an OAuth client doesn't expire: see docs/tailscale.md."
   fi
   if [[ -n "$routes" ]]; then
     if ts_api POST "device/$node/routes" "$(jq -nc --arg r "$routes" '{routes: ($r | split(","))}')" >/dev/null; then
       ok "Routes approved: $routes"
     else
-      warn "Couldn't approve the routes through the API (key expired, or not an admin's key?)"
+      warn "Couldn't approve the routes through the API (OAuth client needs Devices → Routes write)"
       hint "Approve them by hand: admin console → Machines → ${name:-this machine} → Edit route settings"
     fi
   fi
@@ -106,17 +126,17 @@ if [[ -n "$TAILSCALE_API_KEY" ]]; then
     if ts_api PATCH "tailnet/-/dns/split-dns" "$body" >/dev/null; then
       ok "Split DNS: $TAILSCALE_SPLIT_DNS (tailnet devices ask that server for those names)"
     else
-      warn "Couldn't set split DNS through the API"
+      warn "Couldn't set split DNS through the API (OAuth client needs DNS write)"
       hint "Set it by hand: admin console → DNS → Nameservers → Add → Custom, restrict to the domain"
     fi
   fi
 else
-  info "Once, for a server: admin console → Machines → ${name:-this machine} → Disable key expiry (or set TAILSCALE_API_KEY)"
+  info "Once, for a server: admin console → Machines → ${name:-this machine} → Disable key expiry (or $ts_how)"
   if [[ -n "$routes" ]]; then
-    info "Approve the routes once: admin console → Machines → ${name:-this machine} → Edit route settings (or set TAILSCALE_API_KEY)"
+    info "Approve the routes once: admin console → Machines → ${name:-this machine} → Edit route settings (or $ts_how)"
   fi
   for pair in "${split[@]}"; do
-    info "Split DNS, once: admin console → DNS → Add nameserver ${pair#*=}, restricted to ${pair%%=*} (or set TAILSCALE_API_KEY)"
+    info "Split DNS, once: admin console → DNS → Add nameserver ${pair#*=}, restricted to ${pair%%=*} (or $ts_how)"
   done
 fi
 ok "Tailscale IP: $(tailscale ip -4)${name:+  name: $name}"
