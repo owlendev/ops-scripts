@@ -74,6 +74,20 @@ func gitApps() []string {
 	return out
 }
 
+// nextcloudApps returns the apps whose compose.yml runs a nextcloud image.
+func nextcloudApps() []string {
+	dir := opsAppConf()["APPS_DIR"]
+	var out []string
+	for _, a := range listApps() {
+		if data, err := os.ReadFile(filepath.Join(dir, a, "compose.yml")); err == nil && nextcloudImage.Match(data) {
+			out = append(out, a)
+		}
+	}
+	return out
+}
+
+var nextcloudImage = regexp.MustCompile(`(?m)^\s*image:\s*["']?(docker\.io/)?(library/)?nextcloud:`)
+
 // templates returns the ready-made app templates and their notes.
 func templates() (names []string, notes map[string]string) {
 	dir := opsAppConf()["TEMPLATES_DIR"]
@@ -152,6 +166,7 @@ func newAppsPage() *appsPage {
 		{"deploy", "Deploy an app from Git", "Your own website or SaaS (Kontor...): clone, .env, build, check"},
 		{"update", "Update an app", "Back up, pull the new code, rebuild, check the new version answers"},
 		{"rollback", "Roll back an app", "Go back to the version before the last update"},
+		{"upgrade", "Upgrade Nextcloud", "To its newest major version, one at a time, with a backup before each"},
 		{"control", "Start, stop, restart", "Or pull a newer image (apps made from an image)"},
 		{"logs", "Logs", "Follow an app's logs (ctrl+c stops)"},
 		{"env", "An app's settings", "What's in its .env (secrets hidden), and what's still empty"},
@@ -231,6 +246,19 @@ func (p *appsPage) open(key string) tea.Cmd {
 		return withApp("Roll back an app", "Roll back which app?", gitApps(),
 			"Only apps deployed from Git can be rolled back, and there are none yet.",
 			func(app string) tea.Cmd { return run1("Roll back "+app, "rollback", app) })
+	case "upgrade":
+		return withApp("Upgrade Nextcloud", "Upgrade which app?", nextcloudApps(),
+			"No Nextcloud apps. (Other apps from an image: Start, stop, restart → Pull a newer image)",
+			func(app string) tea.Cmd {
+				return push(newChoice("Upgrade "+app+" to the newest Nextcloud? It backs up before each step (the app stops for a moment).", []huh.Option[string]{
+					huh.NewOption("Upgrade", "go"), huh.NewOption("Not now", ""),
+				}, func(v string) tea.Cmd {
+					if v == "" {
+						return nil
+					}
+					return run1("Upgrade "+app, "upgrade", app, "--yes")
+				}))
+			})
 	case "control":
 		return withApp("Start, stop, restart", "Which app?", listApps(), noApps, func(app string) tea.Cmd {
 			return push(newChoice("What should "+app+" do?", []huh.Option[string]{

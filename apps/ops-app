@@ -55,6 +55,10 @@ ${B}Deploy your own app from Git${N} (a website, a SaaS, Kontor...)
   ops-app rollback <name>                        go back to the version before the last update
   ops-app env <name>                             what's set in its .env, and what's still empty
 
+${B}Upgrade${N}
+  ops-app upgrade <name> [--to N] --yes          Nextcloud to its newest major version (or N), one
+                                                 at a time, with a backup before each step
+
 ${B}Backups${N} (nightly by default, the newest $KEEP per app kept, in $BACKUPS)
   ops-app backup <name>|--all [--live]           data volumes + .env + files; stops the app briefly
   ops-app backups [<name>]                       list backups
@@ -914,6 +918,110 @@ cmd_rollback() {
   info "The next 'ops-app update $name' goes to the latest $(meta_get "$name" BRANCH) again."
 }
 
+# --- Major-version upgrades (Nextcloud) --------------------------------------------
+# Nextcloud can't skip major versions (32 -> 34 fails), so 'upgrade' goes one at a time:
+# back up, move the image tag up by one, start it, wait for Nextcloud's own upgrade to
+# finish, check it, then the next one.
+nc_svc() { # dir -> the Nextcloud web service (not cron, which overrides the entrypoint)
+  compose "$1" config --format json 2>/dev/null |
+    jq -r '.services | to_entries[] | select((.value.image // "") | test("^(docker.io/)?(library/)?nextcloud:")) | select(.value.entrypoint == null) | .key' | head -1
+}
+nc_tag() { # dir -> the tag in compose.yml, e.g. 32-apache
+  { grep -oE '^\s*image:\s*["'\'']?(docker\.io/)?(library/)?nextcloud:[^"'\''[:space:]]+' "$1/compose.yml" || true; } | head -1 | sed -E 's/.*nextcloud://'
+}
+nc_occ() { local d="$1" svc="$2"; shift 2; compose "$d" exec -T -u www-data "$svc" php occ "$@"; }
+# nc_wait DIR SVC MAJOR: until Nextcloud runs MAJOR.x, out of maintenance, no upgrade pending.
+nc_wait() {
+  local d="$1" svc="$2" want="$3" st v i n=$(( ${OPS_APP_UPGRADE_WAIT:-1800} / 5 ))
+  for ((i = 1; i <= n; i++)); do
+    st="$(nc_occ "$d" "$svc" status --output=json 2>/dev/null || true)"
+    v="$(jq -r '.versionstring // empty' <<< "$st" 2>/dev/null || true)"
+    if [[ "${v%%.*}" == "$want" ]] && jq -e '.installed and (.maintenance | not) and (.needsDbUpgrade | not)' <<< "$st" >/dev/null 2>&1; then
+      NC_VERSION="$v"; return 0
+    fi
+    (( i % 12 == 0 )) && info "Still waiting (${v:-starting}; $((i * 5 / 60)) min). Big installs take a while."
+    sleep 5
+  done
+  return 1
+}
+nc_disabled() { nc_occ "$1" "$2" app:list --output=json 2>/dev/null | jq -r '.disabled // {} | keys[]' 2>/dev/null | sort || true; }
+
+cmd_upgrade() {
+  local name="${1:-}" to="" yes=0 d svc tag major suffix cur next out file before after
+  [[ -n "$name" ]] || fail "Usage: ops-app upgrade <name> [--to N] --yes" "e.g. sudo ops-app upgrade nextcloud --yes"
+  shift
+  while [[ $# -gt 0 ]]; do
+    case "$1" in
+      --yes) yes=1 ;;
+      --to) to="${2:-}"; shift; [[ "$to" =~ ^[0-9]+$ ]] || fail "--to needs a major version number" "e.g. --to 33" ;;
+      *) fail "Unknown option $1" "See: ops-app help" ;;
+    esac; shift
+  done
+  valid_name "$name"; need_root upgrade "$name"; need_docker
+  command -v jq >/dev/null || fail "jq is needed for upgrades" "sudo apt install jq"
+  d="$APPS_DIR/$name"
+  [[ -f "$d/compose.yml" ]] || fail "No $d/compose.yml" "ops-app upgrade works for apps made with: ops-app new $name --template nextcloud"
+  tag="$(nc_tag "$d")"
+  [[ -n "$tag" ]] || fail "$name doesn't run Nextcloud, the only app 'upgrade' knows" "Other apps from an image: change the tag in $d/compose.yml, then sudo ops-app pull $name"
+  [[ "$tag" =~ ^([0-9]+)(\.[0-9.]+)?(-.+)?$ ]] ||
+    fail "$name's image is nextcloud:$tag, not pinned to a major version" "Pin it to the version that runs now (see: sudo ops-app logs $name), e.g. image: nextcloud:32-apache, then upgrade"
+  major="${BASH_REMATCH[1]}"; suffix="${BASH_REMATCH[3]}"
+  svc="$(nc_svc "$d")"; [[ -n "$svc" ]] || fail "Couldn't find $name's Nextcloud service" "See why: cd $d && docker compose config"
+  [[ -n "$to" ]] && (( to <= major )) && { ok "$name is already on Nextcloud $major (asked for $to)"; return 0; }
+
+  if (( ! yes )); then
+    info "This upgrades $name from Nextcloud $major to ${to:-the newest version}, one major version at a time."
+    info "Before each step it makes a backup (the app stops for a moment). Your files on $DATA aren't"
+    info "in it, but an upgrade doesn't change them. Apps inside Nextcloud that don't support the new"
+    info "version yet are turned off; it says which."
+    fail "Not upgraded yet" "Run it again with --yes: sudo ops-app upgrade $name${to:+ --to $to} --yes"
+  fi
+
+  step "Check Nextcloud $major runs properly first"
+  compose "$d" up -d --remove-orphans >/dev/null || fail "$name didn't start (see above)" "Look: sudo ops-app logs $name"
+  if ! nc_wait "$d" "$svc" "$major"; then
+    show_logs_hint "$d"
+    fail "Nextcloud doesn't report version $major as installed and ready (occ status)" "Fix that first: sudo ops-app logs $name. If the data is from a newer version than the tag, set that tag in $d/compose.yml"
+  fi
+  ok "Nextcloud $NC_VERSION"
+
+  cur="$major"
+  while [[ -z "$to" ]] || (( cur < to )); do
+    next=$((cur + 1))
+    step "Nextcloud $cur → $next"
+    if ! out="$(docker pull "nextcloud:$next$suffix" 2>&1)"; then
+      if grep -qiE 'not found|manifest unknown' <<< "$out" && [[ -z "$to" ]]; then
+        info "There's no nextcloud:$next$suffix yet: $cur is the newest."; break
+      fi
+      fail "Couldn't get nextcloud:$next$suffix: $(tail -1 <<< "$out")" "Check the network${to:+, and that Nextcloud $next exists (hub.docker.com/_/nextcloud/tags)}"
+    fi
+    backup_one "$name" 0 || fail "The backup failed, so nothing was upgraded" "Check free space: df -h $BACKUPS"
+    file="$LAST_BACKUP"
+    before="$(nc_disabled "$d" "$svc")"
+    sed -i -E "s#^(\s*image:\s*[\"']?(docker\.io/)?(library/)?nextcloud:)${tag//./\\.}([\"'[:space:]]|\$)#\1$next$suffix\4#" "$d/compose.yml"
+    [[ "$(nc_tag "$d")" == "$next$suffix" ]] || fail "Couldn't change the tag in $d/compose.yml" "Change nextcloud:$tag to nextcloud:$next$suffix by hand, then run this again"
+    tag="$next$suffix"
+    compose "$d" up -d --remove-orphans ||
+      fail "Nextcloud $next didn't start (see above)" "Go back to $cur: sudo ops-app restore $name $file --yes (also puts back compose.yml)"
+    info "Nextcloud upgrades its database on start; waiting for it to finish"
+    if ! nc_wait "$d" "$svc" "$next"; then
+      show_logs_hint "$d"
+      fail "Nextcloud $next didn't finish upgrading" "Look: sudo ops-app logs $name (it may still be working: sudo docker compose -f $d/compose.yml exec -u www-data $svc php occ status). To go back to $cur: sudo ops-app restore $name $file --yes"
+    fi
+    ok "Now on Nextcloud $NC_VERSION"
+    nc_occ "$d" "$svc" db:add-missing-indices >/dev/null 2>&1 || warn "occ db:add-missing-indices failed; the admin page's checks will say if something's missing"
+    after="$(nc_disabled "$d" "$svc")"
+    local off; off="$(comm -13 <(echo "$before") <(echo "$after") | tr '\n' ' ')"
+    if [[ -n "${off// }" ]]; then
+      warn "Turned off, because they don't support Nextcloud $next yet: $off"
+      hint "Turn them on again once they're updated: Nextcloud → Apps → Disabled apps"
+    fi
+    cur="$next"
+  done
+  if [[ -n "$(compose "$d" ps -q 2>/dev/null)" ]] && caddy_running; then check_app "$name" 80 || hint "Look: sudo ops-app logs $name"; fi
+  ok "$name is on Nextcloud $cur"
+}
+
 # --- Backups -------------------------------------------------------------------
 
 # A small image with tar, already on this machine: Caddy's.
@@ -1087,6 +1195,7 @@ case "$cmd" in
   deploy)  cmd_deploy "$@" ;;
   update)  cmd_update "$@" ;;
   rollback) cmd_rollback "$@" ;;
+  upgrade) cmd_upgrade "$@" ;;
   env)     cmd_env "$@" ;;
   backup)  cmd_backup "$@" ;;
   backups) cmd_backups "$@" ;;

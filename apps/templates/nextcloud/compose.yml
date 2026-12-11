@@ -5,8 +5,9 @@
 # private network: Caddy and the other apps can't reach them.
 # Your files: {{DATA}}/nextcloud (the data disk; not in the nightly app backup, so
 # give that disk its own backup). The app and its database stay on the system disk.
-# Updating: bump the 'nextcloud' tag ONE major version at a time (32 -> 33 -> 34), then
-# ops-app pull {{NAME}}. Nextcloud can't skip major versions.
+# Updating: within this major version, ops-app pull {{NAME}}. To the next major versions:
+# sudo ops-app upgrade {{NAME}} --yes (one at a time, a backup before each: Nextcloud
+# can't skip major versions).
 name: {{NAME}}
 
 x-nextcloud: &nextcloud

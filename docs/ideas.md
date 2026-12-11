@@ -21,7 +21,6 @@ For reviewing at a glance. The numbers match the sections below.
 - [ ] Kontor trusts `X-Forwarded-For` from any proxied app
 - [ ] The "IP in use" check relies on ping
 - [ ] The AdGuard password is in a plain-text file
-- [ ] `ops-app upgrade nextcloud`, one major version at a time
 - [ ] No Proxmox mode in `setup.sh`
 - [ ] Jellyfin without QuickSync
 - [ ] Immich's database image is pinned by hand
@@ -60,7 +59,7 @@ includes), and encrypted copies of `/srv/data` and `/srv/backups` elsewhere (the
   a second AdGuard machine (`dns2`) copying the first (adguardhome-sync), `/dev/net/tun` for
   Tailscale in an LXC, the Proxmox firewall for containers, `--backup-job`, the `restic`
   module (only tested with a stand-in restic), the Tailscale API steps
-  (`TAILSCALE_API_KEY`, and the OAuth client `TAILSCALE_OAUTH_CLIENT_*`), and the new audit checks for Caddy and AdGuard. Each prints how to fix it when it fails; remove this line once they've run.
+  (`TAILSCALE_API_KEY`, and the OAuth client `TAILSCALE_OAUTH_CLIENT_*`), and the new audit checks for Caddy and AdGuard, and `ops-app upgrade` on a real Nextcloud. Each prints how to fix it when it fails; remove this line once they've run.
 - **`PROXY_TLS=cloudflare` is untested**: the xcaddy build and DNS challenge haven't
   been run. Also: this Caddy version has no `prefer_wildcard`, so each app gets its
   own certificate, and with real certificates every app name shows up in public
@@ -81,8 +80,6 @@ includes), and encrypted copies of `/srv/data` and `/srv/backups` elsewhere (the
 - **The AdGuard password** is stored in plain text in `/root/adguard-admin.txt` (root-only).
   Consider showing it once, then deleting the file. A second DNS server also keeps the first
   one's password in `/opt/adguardhome-sync/` (root-only), which adguardhome-sync needs.
-- **Nextcloud upgrades**: the template pins `nextcloud:32`, and Nextcloud can't skip
-  major versions. Add `ops-app upgrade nextcloud`, which steps one major version at a time.
 - **No Proxmox mode in `setup.sh`**: the whiptail fallback menu only does single-machine
   setup. `proxmox/new-machine.sh` works from the shell meanwhile.
 - **Jellyfin without QuickSync**: the N100's iGPU isn't passed to the apps VM, so video

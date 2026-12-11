@@ -49,7 +49,8 @@ ops-scripts/
 │   └── check.sh            # The checks CI runs: syntax, shellcheck, tests, go vet
 ├── tests/
 │   ├── new-machine.sh      # proxmox/new-machine.sh against stand-ins for pct/qm/pvesh
-│   └── ops-restic.sh       # apps/ops-restic against a stand-in restic
+│   ├── ops-restic.sh       # apps/ops-restic against a stand-in restic
+│   └── ops-app-upgrade.sh  # ops-app upgrade (Nextcloud) against a stand-in docker
 └── examples/               # Starting points for client configs
     ├── web-server.env
     ├── docker-host.env
@@ -94,7 +95,8 @@ tools/check.sh            # everything (or: scripts / go)
   commands (`pct`, `qm`, `pvesh`, `pveam`) in a temporary folder, and checks that creating,
   listing, linking AdGuard names, the second DNS server, `/dev/net/tun`, and removing machines
   do what they should; `ops-restic.sh` checks the copy command's folders, excludes,
-  retention and USB-drive safety. Add a check there when you change those scripts.
+  retention and USB-drive safety; `ops-app-upgrade.sh` runs `ops-app upgrade` with a stand-in
+  `docker` and checks Nextcloud goes one major version at a time, with a backup before each. Add a check there when you change those scripts.
 - **gofmt** and **go vet** for the UI.
 
 ## The docs website

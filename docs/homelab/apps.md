@@ -235,7 +235,17 @@ this file at the end; it never changes this one.
 sudo ops-app pull jellyfin       # newest image of the tag in compose.yml, then restart
 ```
 Images pinned to a version (`nextcloud:32-apache`) only move when you change the tag.
-Nextcloud must go one major version at a time (32 → 33 → 34).
+Nextcloud must go one major version at a time (32 → 33 → 34), and `ops-app upgrade` does that:
+
+```bash
+sudo ops-app upgrade nextcloud --yes          # to the newest major version, one at a time
+sudo ops-app upgrade nextcloud --to 33 --yes  # or only up to 33
+```
+Before each step it backs the app up, then moves the tag up by one, starts it, waits for
+Nextcloud to finish upgrading its database, and adds missing database indices. It says
+which apps inside Nextcloud it turned off because they don't support the new version yet.
+If a step fails, it prints the `ops-app restore` line that goes back to the version before.
+Your files on `/srv/data` aren't in those backups, but an upgrade doesn't change them.
 
 ### 7. Something's wrong with an app
 
