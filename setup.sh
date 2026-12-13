@@ -347,9 +347,91 @@ show_status() {
   rm -f "$out"
 }
 
+# --- Proxmox: machines (proxmox/new-machine.sh does the work) -------------------
+NM="$OPS_ROOT/proxmox/new-machine.sh"
+PVE_STATE=/etc/ops-scripts/machines
+is_pve() { command -v pct >/dev/null && command -v qm >/dev/null && command -v pvesh >/dev/null; }
+mval() { # file key -> value (files written by new-machine.sh)
+  # shellcheck disable=SC1090
+  ( set +u; set -a; . "$1" >/dev/null 2>&1; eval "printf '%s' \"\${$2:-}\"" )
+}
+trim() { local t="${1#"${1%%[![:space:]]*}"}"; printf '%s' "${t%"${t##*[![:space:]]}"}"; }
+run_nm() { clear; bash "$NM" "$@" || true; pause; }
+
+# Menu of the machines ops made; prints the chosen ID. $1 = prompt.
+pick_machine() {
+  local items=() f
+  for f in "$PVE_STATE"/*.env; do
+    [[ -f "$f" ]] || continue
+    items+=("$(mval "$f" PVE_ID)" "$(mval "$f" PVE_NAME)  ($(mval "$f" PVE_RECIPE), $(mval "$f" PVE_IP | cut -d/ -f1))$([[ "$(mval "$f" PVE_DONE)" == yes ]] || echo "  unfinished")")
+  done
+  (( ${#items[@]} )) || { wt --msgbox "No machines made by ops-scripts yet." 8 "$W"; return 1; }
+  wt --menu "$1" "$H" "$W" "$LH" "${items[@]}"
+}
+
+new_machine() {
+  local items=() f recipe name ip user key line k label help secret v last=""
+  local -a args=() secrets=()
+  for f in "$OPS_ROOT"/machines/*.env; do
+    items+=("$(basename "$f" .env)" "$(sed -n 1p "$f" | sed 's/^# *//' | cut -c1-$(( W - 24 )))")
+  done
+  recipe=$(wt --menu "What kind of machine?" "$H" "$W" "$LH" "${items[@]}") || return 0
+  for f in "$PVE_STATE"/*.env; do [[ -f "$f" ]] && last="$f"; done   # same login as last time
+  name=$(wt --inputbox "Name (hostname): lowercase letters, digits and '-'." 9 "$W" "$recipe") || return 0
+  ip=$(wt --inputbox "Fixed address with its network size, e.g. 192.168.1.2/24.\nPick one outside your router's DHCP range." 10 "$W") || return 0
+  user=$(wt --inputbox "Your login user inside it (not root):" 9 "$W" "$([[ -n $last ]] && mval "$last" ADMIN_USER)") || return 0
+  key=$(wt --inputbox "Your SSH public key (the one line from: cat ~/.ssh/id_ed25519.pub on your laptop):" 10 "$W" "$([[ -n $last ]] && mval "$last" PVE_SSHKEY)") || return 0
+  args=(--recipe "$recipe" --name "$name" --ip "$ip" --user "$user" --ssh-key "$key")
+  # The recipe's own questions ("# ask:" lines). Secrets go in as environment variables.
+  while IFS= read -r line; do
+    IFS='|' read -r k label help secret <<< "${line#\# ask: }"
+    k="$(trim "$k")"; label="$(trim "$label")"; help="$(trim "$help")"
+    if [[ "$secret" == *secret* ]]; then
+      v=$(wt --passwordbox "$label\n\n$help" 12 "$W") || return 0
+      [[ -n "$v" ]] && secrets+=("$k=$v")
+    else
+      v=$(wt --inputbox "$label\n\n$help" 12 "$W" "${!k:-}") || return 0
+      [[ -n "$v" ]] && args+=(--set "$k=$v")
+    fi
+  done < <(grep -E '^# ask: ' "$OPS_ROOT/machines/$recipe.env")
+  wt --yesno "Create '$name' ($recipe) at $ip, login $user?\n\nCPU, memory and disk come from machines/$recipe.env." 11 "$W" || return 0
+  clear
+  env "${secrets[@]}" bash "$NM" "${args[@]}" || true
+  pause
+}
+
+machines_menu() {
+  local c id
+  while true; do
+    c=$(wt --cancel-button "Back" --menu "Machines on this Proxmox host:" 17 "$W" 7 \
+      new     "New machine from a recipe (AdGuard, apps VM, plain LXC or VM)" \
+      list    "List the machines ops made" \
+      resume  "Finish a machine that stopped halfway" \
+      refresh "Update one: give it this ops-scripts (after git pull), re-run its setup" \
+      remove  "Delete or forget one" \
+      backup  "Nightly Proxmox backup of every machine") || return 0
+    case "$c" in
+      new)     new_machine ;;
+      list)    run_nm --list ;;
+      resume)  id=$(pick_machine "Finish which machine?") && run_nm --resume "$id" ;;
+      refresh) id=$(pick_machine "Update which machine?") && run_nm --refresh "$id" ;;
+      remove)
+        id=$(pick_machine "Remove which machine?") || continue
+        if wt --defaultno --yesno "Delete machine $id in Proxmox too, with its disks? This can't be undone.\n\nNo = only forget it (for one already deleted in Proxmox)." 11 "$W"; then
+          run_nm --remove "$id" --destroy
+        else
+          run_nm --remove "$id"
+        fi ;;
+      backup)  run_nm --backup-job ;;
+    esac
+  done
+}
+
 # --- Main menu ---------------------------------------------------------------
 while true; do
-  choice=$(wt --cancel-button "Exit" --menu "What do you want to do?" 17 "$W" 7 \
+  pve=(); is_pve && pve=(machines "Proxmox: make and manage LXCs and VMs")
+  choice=$(wt --cancel-button "Exit" --menu "What do you want to do?" 18 "$W" 8 \
+    "${pve[@]}" \
     setup  "Guided setup: choose modules, tools, settings > run" \
     module "Run a single module" \
     audit  "Security audit (read-only, changes nothing)" \
@@ -357,6 +439,7 @@ while true; do
     status "Show current choices" \
     exit   "Exit") || { clear; exit 0; }
   case "$choice" in
+    machines) machines_menu ;;
     setup)  guided_setup ;;
     module) single_module ;;
     audit)  clear; bash "$OPS_ROOT/checks/audit.sh" || true; pause ;;

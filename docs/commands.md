@@ -153,6 +153,11 @@ A whiptail menu with the same modules and settings as Guided setup. `./ops` open
 itself when it has no UI binary and can't build or download one (no internet, an unusual
 CPU). You rarely run it directly: `sudo ./setup.sh`.
 
+On a Proxmox host it also has **Machines**: a new machine from a recipe (it asks the
+recipe's questions), the list, finish, update (`--refresh`), delete or forget, and the nightly
+backup job. Each runs `proxmox/new-machine.sh`, so the result is the same as from the UI.
+As root on the host: `./setup.sh` (Proxmox has no `sudo`).
+
 ## `tools/`: run from your laptop
 
 These run on **your computer**, not on the server.

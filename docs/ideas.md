@@ -20,8 +20,6 @@ For reviewing at a glance. The numbers match the sections below.
 - [ ] Shared proxy network: apps can reach each other
 - [ ] Kontor trusts `X-Forwarded-For` from any proxied app
 - [ ] The "IP in use" check relies on ping
-- [ ] The AdGuard password is in a plain-text file
-- [ ] No Proxmox mode in `setup.sh`
 - [ ] Jellyfin without QuickSync
 - [ ] Immich's database image is pinned by hand
 
@@ -59,7 +57,8 @@ includes), and encrypted copies of `/srv/data` and `/srv/backups` elsewhere (the
   a second AdGuard machine (`dns2`) copying the first (adguardhome-sync), `/dev/net/tun` for
   Tailscale in an LXC, the Proxmox firewall for containers, `--backup-job`, the `restic`
   module (only tested with a stand-in restic), the Tailscale API steps
-  (`TAILSCALE_API_KEY`, and the OAuth client `TAILSCALE_OAUTH_CLIENT_*`), and the new audit checks for Caddy and AdGuard, and `ops-app upgrade` on a real Nextcloud. Each prints how to fix it when it fails; remove this line once they've run.
+  (`TAILSCALE_API_KEY`, and the OAuth client `TAILSCALE_OAUTH_CLIENT_*`), and the new audit checks for Caddy and AdGuard, `ops-app upgrade` on a real Nextcloud, and the
+  Machines menu in `setup.sh` (the fallback menu, on the Proxmox host). Each prints how to fix it when it fails; remove this line once they've run.
 - **`PROXY_TLS=cloudflare` is untested**: the xcaddy build and DNS challenge haven't
   been run. Also: this Caddy version has no `prefer_wildcard`, so each app gets its
   own certificate, and with real certificates every app name shows up in public
@@ -77,11 +76,6 @@ includes), and encrypted copies of `/srv/data` and `/srv/backups` elsewhere (the
   (`PROXY_SUBNET`).
 - **The "IP in use" check** pings the address. Devices that ignore ping pass it.
   Suggest a DHCP reservation, or an address outside the router's DHCP range (the UI says so).
-- **The AdGuard password** is stored in plain text in `/root/adguard-admin.txt` (root-only).
-  Consider showing it once, then deleting the file. A second DNS server also keeps the first
-  one's password in `/opt/adguardhome-sync/` (root-only), which adguardhome-sync needs.
-- **No Proxmox mode in `setup.sh`**: the whiptail fallback menu only does single-machine
-  setup. `proxmox/new-machine.sh` works from the shell meanwhile.
 - **Jellyfin without QuickSync**: the N100's iGPU isn't passed to the apps VM, so video
   conversion is CPU-only (slow for 4K). PCI passthrough of the iGPU (or Jellyfin in an LXC
   with `/dev/dri`) would fix it; the template has the `devices:` lines commented out.

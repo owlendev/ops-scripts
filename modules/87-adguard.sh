@@ -12,7 +12,7 @@ ensure_packages curl jq ca-certificates bind9-dnsutils ndisc6   # dig, rdisc6: f
 
 DIR=/opt/AdGuardHome
 BIN="$DIR/AdGuardHome"
-CREDS=/root/adguard-admin.txt
+CREDS=/root/adguard-admin.txt   # kept: re-runs need it for the API (no tokens in AdGuard), and dns2 reads it
 REWRITES_STATE=/var/lib/ops-scripts/adguard-rewrites   # what this module added (checks/audit.sh reads it)
 SYNC_DIR=/opt/adguardhome-sync
 

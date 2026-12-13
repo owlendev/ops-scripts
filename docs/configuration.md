@@ -73,7 +73,7 @@ All variables are in `config/default.env`. The main ones:
 | `APPS_BACKUP` / `APPS_BACKUP_TIME` | `yes` / `03:30` | Nightly backup of every app (data volumes + `.env`) and Caddy's CA |
 | `APPS_BACKUP_KEEP` / `APPS_BACKUP_DIR` | `4` / `/srv/backups` | How many to keep per app (older ones are deleted), and where |
 | `ADGUARD_REWRITES` | empty | Local names, e.g. `"*.home.internal=192.168.1.50"` |
-| `ADGUARD_USER` / `ADGUARD_PASSWORD` | `admin` / generated | Web UI login. The password is a **secret**; generated ones go to `/root/adguard-admin.txt` |
+| `ADGUARD_USER` / `ADGUARD_PASSWORD` | `admin` / generated | Web UI login. The password is a **secret**; generated ones go to `/root/adguard-admin.txt` (root-only). It stays there on purpose: re-runs log in to AdGuard's API with it to change local names (AdGuard has no API tokens), and a second DNS server reads it |
 | `ADGUARD_UPSTREAMS` | empty | Upstream DNS servers (default: AdGuard's Quad9 over HTTPS) |
 | `RESTIC_REPOSITORY` | empty | Where the `restic` module copies to: `/mnt/usb/restic` (a mounted drive), `b2:bucket:path`, `s3:…`, `sftp:user@host:/path`, `rclone:remote:path` |
 | `RESTIC_PASSWORD` | generated | Encrypts the copies. Generated ones are in `/etc/ops-restic/password`: **save it elsewhere**, without it the copies can't be read. A **secret** |
