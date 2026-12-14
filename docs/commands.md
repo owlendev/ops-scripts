@@ -114,6 +114,7 @@ sudo ops-app list                                    # every app, where it goes,
 sudo ops-app new nextcloud --template nextcloud      # from a ready-made template
 sudo ops-app deploy kontor https://github.com/me/kontor.git   # your own app from Git
 sudo ops-app update kontor                           # back up, pull, rebuild, check
+sudo ops-app upgrade nextcloud --yes                 # Nextcloud to its newest major, one at a time
 sudo ops-app backup --all                            # (also runs nightly)
 sudo ops-app doctor                                  # check the proxy, DNS and every app
 ops-app help                                         # everything else
