@@ -75,6 +75,7 @@ All variables are in `config/default.env`. The main ones:
 | `ADGUARD_REWRITES` | empty | Local names, e.g. `"*.home.internal=192.168.1.50"` |
 | `ADGUARD_USER` / `ADGUARD_PASSWORD` | `admin` / generated | Web UI login. The password is a **secret**; generated ones go to `/root/adguard-admin.txt` (root-only). It stays there on purpose: re-runs log in to AdGuard's API with it to change local names (AdGuard has no API tokens), and a second DNS server reads it |
 | `ADGUARD_UPSTREAMS` | empty | Upstream DNS servers (default: AdGuard's Quad9 over HTTPS) |
+| `ADGUARD_IPV6` | empty (`auto` in the `dns` recipe) | A fixed IPv6 address for the router's IPv6 DNS setting, which the ISP's prefix can't change: `auto` = `fd53::53` (`fd53::54` on a second AdGuard that copies the first), or a private address of your own (`fc00::/7`); empty/`off` = none. The machine announces its `/64` with radvd (as no one's router) so devices can reach it; on Proxmox, the machine's firewall then allows that (`radv`) |
 | `RESTIC_REPOSITORY` | empty | Where the `restic` module copies to: `/mnt/usb/restic` (a mounted drive), `b2:bucket:path`, `s3:…`, `sftp:user@host:/path`, `rclone:remote:path` |
 | `RESTIC_PASSWORD` | generated | Encrypts the copies. Generated ones are in `/etc/ops-restic/password`: **save it elsewhere**, without it the copies can't be read. A **secret** |
 | `RESTIC_PATHS` / `RESTIC_EXCLUDE` | `/srv/data /srv/backups` / empty | What to copy, and what to leave out |

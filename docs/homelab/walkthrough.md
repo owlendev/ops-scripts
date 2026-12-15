@@ -152,16 +152,28 @@ Devices switch when they reconnect (Wi-Fi off/on).
 **And IPv6.** The router *also* announces a DNS server over IPv6, separately. If that's
 the router itself, devices ask it for `home.internal` names, STC says "doesn't exist",
 and the browser shows `DNS_PROBE_...`, seemingly at random.
-- Best: on the router's IPv6 page, announce **no** DNS over IPv6 (or turn off LAN IPv6).
-- What we did: set the router's IPv6 DNS to AdGuard's IPv6 address. It works, **but that
-  address starts with STC's prefix, which can change** (router restart, power cut).
-  See [12](#12-when-something-breaks) when names suddenly fail.
+- Best, if the router allows it: on the router's IPv6 page, announce **no** DNS over IPv6.
+- Otherwise: set the router's IPv6 DNS server to **`fd53::53`**, AdGuard's **fixed** IPv6
+  address (a second AdGuard, `dns2`, is `fd53::54`: put it as the secondary).
 
-Check on a laptop: `resolvectl dns` should list only AdGuard (`192.168.1.2`, and its IPv6).
+Why a fixed address: AdGuard's normal IPv6 address starts with STC's prefix, which changes
+(router restart, power cut), and then the router points at nothing. At first we put that
+address in the router anyway, and names broke every time STC changed the prefix. Now the dns
+machine also has `fd53::53` (`ADGUARD_IPV6=auto` in the `dns` recipe), a private address that
+never changes. It announces the `fd53::/64` range on the network itself (radvd; it never offers
+itself as a router), so every device can reach it, whatever the router does. Devices get an
+extra `fd53::…` address from this: that's normal.
+
+**A dns machine made before this existed** doesn't have it yet. Inside it, add
+`ADGUARD_IPV6=auto` to `/opt/ops-scripts/clients/dns.env` (or `sudo /opt/ops-scripts/ops` →
+Setup → AdGuard → Fixed IPv6 address), then on the Proxmox host: **Machines → dns → Update**.
+Update also lets Proxmox's firewall pass the announcements (`radv`), which it drops otherwise.
+
+Check on a laptop: `resolvectl dns` should list only AdGuard (`192.168.1.2`, and `fd53::53`).
 Or let the dns machine check it: **Audit & fix** there (`sudo /opt/ops-scripts/checks/audit.sh`)
-listens for the router's IPv6 announcement and asks the DNS server it names for a local
-name. It fails when that server doesn't know it, and prints AdGuard's current IPv6 address
-to put in the router (so a changed STC prefix shows up there too).
+checks the fixed address is up and announced, listens for the router's IPv6 announcement, and
+asks the DNS server it names for a local name. It fails when that server doesn't know it, and
+says what to put in the router.
 
 ## 5. The apps machine (apps)
 
@@ -345,7 +357,7 @@ Chat and kanban: Nextcloud → Apps → **Talk** and **Deck**, same accounts.
 
 | Symptom | Cause | Fix |
 |---|---|---|
-| All `*.home.internal` fail with `DNS_PROBE_...`, internet fine | Devices asking a DNS server that isn't AdGuard, usually the router's **IPv6** one; or STC changed the IPv6 prefix so the router's IPv6 DNS points nowhere | `resolvectl dns` on the laptop. In the Proxmox Shell: `pct exec 100 -- ip -6 addr show eth0 \| grep global`, put that address in the router's IPv6 DNS (or turn IPv6 DNS off there) |
+| All `*.home.internal` fail with `DNS_PROBE_...`, internet fine | Devices asking a DNS server that isn't AdGuard, usually the router's **IPv6** one, or one pointing at AdGuard's old STC-prefixed IPv6 address | `resolvectl dns` on the laptop. Set the router's IPv6 DNS to `fd53::53` (the fixed address, [4](#4-point-the-house-at-adguard)), or turn IPv6 DNS off there. The audit on the dns machine says which |
 | No internet names at all, anywhere | AdGuard (or Proxmox) is down | Start it; emergency: clear Primary DNS in the router |
 | `https://x.home.internal` → 404 "No app is set up" | Caddy works, no route with that name | `ops-app list`; `new`/`deploy`/`route` it |
 | → 502 | Route exists, the app isn't answering | `sudo ops-app ps <app>`; `up` it; wait for first start; `logs` |

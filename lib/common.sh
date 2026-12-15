@@ -152,6 +152,43 @@ proxy_export_ca() { # proxy_dir domain [wait]
     write_if_changed "$1/public/index.html" 0644 || true
 }
 
+# --- AdGuard's fixed IPv6 address (ADGUARD_IPV6) ---------------------------------------
+# adguard_ipv6: the address to use, or nothing (off). Needs load_config first.
+# adguard_ipv6_prefix ADDR: its /64, e.g. fd53::/64. Both fail on an address that
+# isn't private (fc00::/7): an ISP address would change, which is what this avoids.
+adguard_ipv6() {
+  local a="${ADGUARD_IPV6:-}"
+  case "${a,,}" in
+    ""|off|no|none) return 0 ;;
+    auto) if [[ -n "${ADGUARD_SYNC_FROM:-}" && "${ADGUARD_SYNC_FROM:-}" != off ]]; then a=fd53::54; else a=fd53::53; fi ;;
+  esac
+  a="${a%/64}"
+  adguard_ipv6_prefix "$a" >/dev/null || return 1
+  echo "${a,,}"
+}
+adguard_ipv6_prefix() {
+  local a="${1,,}" head tail g out=() n i
+  [[ "$a" =~ ^f[cd][0-9a-f]{0,2}: && "$a" =~ ^[0-9a-f:]+$ ]] || return 1
+  if [[ "$a" == *::* ]]; then
+    [[ "${a#*::}" != *::* ]] || return 1
+    head="${a%%::*}"; tail="${a#*::}"
+  else
+    head="$a"; tail=""
+  fi
+  local -a v6h=() v6t=()
+  [[ -n "$head" ]] && IFS=: read -ra v6h <<< "$head"
+  [[ -n "$tail" ]] && IFS=: read -ra v6t <<< "$tail"
+  n=$(( 8 - ${#v6h[@]} - ${#v6t[@]} ))
+  if [[ "$a" == *::* ]]; then (( n >= 1 )) || return 1; else (( n == 0 )) || return 1; fi
+  out=("${v6h[@]}"); for (( i = 0; i < n; i++ )); do out+=(0); done; out+=("${v6t[@]}")
+  for g in "${out[@]}"; do [[ "$g" =~ ^[0-9a-f]{1,4}$ ]] || return 1; done
+  # The first four groups, written short (leading zeros dropped; trailing zero groups as ::).
+  local p=""
+  for (( i = 0; i < 4; i++ )); do p+="$(printf '%x' "$((16#${out[i]}))"):"; done
+  p="${p%:}"; while [[ "$p" == *:0 ]]; do p="${p%:0}"; done
+  echo "$p::/64"
+}
+
 # --- Firewall rules for outside the machine ----------------------------------------
 # What this machine's settings open, one "proto port [source] [comment]" per line
 # (proto tcp, udp or both). proxmox/new-machine.sh turns it into Proxmox firewall

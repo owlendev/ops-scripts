@@ -59,6 +59,7 @@ var settings = []setting{
 	{Key: "APPS_BACKUP_KEEP", Label: "Backups to keep per app", Module: "app-proxy", Validate: match(`^[1-9][0-9]*$`, "a number like 4")},
 	{Key: "ADGUARD_REWRITES", Label: "Local names", Help: "e.g. *.home.internal=192.168.1.50 (the apps VM)", Module: "adguard", Validate: match(`^([^ =]+=[0-9a-fA-F.:]+( +|$))*$`, "use name=ip, space separated")},
 	{Key: "ADGUARD_PASSWORD", Label: "AdGuard admin password", Help: "empty = generated, saved to /root/adguard-admin.txt. Never saved to files.", Module: "adguard", Kind: kindSecret},
+	{Key: "ADGUARD_IPV6", Label: "Fixed IPv6 address (for the router's IPv6 DNS)", Help: "auto = fd53::53 (a second, copying one: fd53::54); or a private address like fd53::53; empty/off = none. It never changes, unlike the ISP's prefix", Module: "adguard", Validate: match(`(?i)^(|off|auto|f[cd][0-9a-f:]*(/64)?)$`, "use auto, off, or a private address like fd53::53")},
 	{Key: "ADGUARD_SYNC_FROM", Label: "Copy settings from (second DNS server)", Help: "the first AdGuard's address, e.g. 192.168.1.2 (empty = this is the only/first one; off = stop copying)", Module: "adguard"},
 	{Key: "ADGUARD_SYNC_PASSWORD", Label: "First AdGuard's password", Help: "only for a second DNS server (empty = the same as this one's). Never saved to files.", Module: "adguard", Kind: kindSecret},
 	{Key: "RESTIC_REPOSITORY", Label: "Copy to", Help: "/mnt/usb/restic (a mounted drive), b2:bucket:path, s3:..., sftp:user@host:/path", Module: "restic"},

@@ -134,6 +134,7 @@ APPS_BACKUP_TIME|Backup time|HH:MM, e.g. 03:30. Apps stop for a moment while the
 APPS_BACKUP_KEEP|Backups kept|How many backups to keep per app, e.g. 7.|app-proxy
 ADGUARD_REWRITES|Local names|Space separated name=ip, e.g. *.home.internal=192.168.1.50 (the apps VM).|adguard
 ADGUARD_PASSWORD|AdGuard password|Empty = generated and saved to /root/adguard-admin.txt. Never written to saved config files.|adguard
+ADGUARD_IPV6|Fixed IPv6 address|auto = fd53::53 (a second, copying one: fd53::54); or a private address; off = none. Put it in the router as the IPv6 DNS server.|adguard
 REBOOT_IF_REQUIRED|Reboot at end|yes = reboot after setup if updates need it.|"
 
 # Settings that are secrets: masked on screen and never written to saved files.

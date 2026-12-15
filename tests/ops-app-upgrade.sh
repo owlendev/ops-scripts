@@ -3,7 +3,8 @@
 # Runs 'ops-app upgrade' on a Nextcloud app with a stand-in for docker. The stand-in
 # "runs" whatever major version compose.yml names, has images up to $NC_NEWEST, and
 # turns an app off at 34. Checks: one major version per step, a backup before each,
-# --to stops early, nothing happens without --yes. Nothing outside a temp folder.
+# --to stops early, nothing happens without --yes. Also: restoring a backup on a machine
+# without the app names the command to make it again. Nothing outside a temp folder.
 #
 #   tests/ops-app-upgrade.sh     (exit code 0 = all passed)
 set -uo pipefail
@@ -83,6 +84,18 @@ expect "a moving tag (latest): refuses" '[[ $rc != 0 ]] && grep -q "not pinned t
 printf 'services:\n  web:\n    image: nginx:1\n' > "$T/apps/cloud/compose.yml"
 NC_NEWEST=40 run upgrade cloud --yes
 expect "not Nextcloud: refuses" '[[ $rc != 0 ]] && grep -q "doesn.t run Nextcloud" "$T/out"'
+
+# Restoring on a new machine, where the app doesn't exist yet: says how to make it again.
+mkdir -p "$T/apps/.meta"; echo FROM_TEMPLATE=nextcloud > "$T/apps/.meta/cloud.env"
+rm -rf "$T/backups/cloud"; app 33-apache
+run backup cloud
+bk="$(ls -1 "$T/backups/cloud"/*.tar.gz 2>/dev/null | head -1)"
+expect "backup records the template it came from" 'tar -xzOf "$bk" ./backup.txt | grep -q "^template=nextcloud$"'
+mv "$T/apps/cloud" "$T/cloud-gone"
+run restore cloud "$bk" --yes
+expect "restore with no such app here: refuses, names the command to make it" '[[ $rc != 0 ]] && grep -q "ops-app new cloud --template nextcloud" "$T/out"'
+expect "restore with no such app here: changes nothing" '[[ ! -e "$T/apps/cloud" && $(ls "$T/backups/cloud" | wc -l) == 1 ]]'
+mv "$T/cloud-gone" "$T/apps/cloud"
 
 echo
 if (( FAILS )); then echo "$FAILS check(s) failed"; exit 1; fi

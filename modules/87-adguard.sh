@@ -72,6 +72,81 @@ if [[ ! -s "$DIR/AdGuardHome.yaml" ]]; then
   sleep 2
 fi
 
+# --- A fixed IPv6 address (ADGUARD_IPV6) ------------------------------------------------
+# The router announces a DNS server over IPv6 too, apart from DHCP. AdGuard's own IPv6
+# address carries the ISP's prefix, which changes, so pointing the router at it breaks
+# later. A private address (ULA, e.g. fd53::53) never changes. Devices can only reach it
+# if something announces its range as "on this network": radvd does that from here, as
+# a router of nothing (lifetime 0: no default route through this machine), and also names
+# this server as an IPv6 DNS server. AdGuard already listens on every address.
+IPV6_UNIT=/etc/systemd/system/ops-dns-ipv6.service
+RADVD_CONF=/etc/radvd.conf
+IPV6_STATE=/var/lib/ops-scripts/adguard-ipv6   # the address set (checks/audit.sh reads it)
+ip6="$(adguard_ipv6)" || die "ADGUARD_IPV6='$ADGUARD_IPV6' isn't a private IPv6 address (fc00::/7, e.g. fd53::53), auto or off"
+if [[ -n "$ip6" ]]; then
+  prefix6="$(adguard_ipv6_prefix "$ip6")"
+  iface="$(ip -o route show default 2>/dev/null | awk '{ print $5; exit }')"; iface="${iface:-eth0}"
+  ipbin="$(command -v ip)"
+  ip6_changed=0
+  write_if_changed "$IPV6_UNIT" 0644 <<EOF && ip6_changed=1 || true
+# Managed by ops-scripts (modules/87-adguard.sh): AdGuard's fixed IPv6 address (ADGUARD_IPV6).
+[Unit]
+Description=Fixed IPv6 address $ip6 for the DNS server
+After=network-online.target
+Wants=network-online.target
+Before=radvd.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=$ipbin -6 addr replace $ip6/64 dev $iface preferred_lft forever
+ExecStop=-$ipbin -6 addr del $ip6/64 dev $iface
+
+[Install]
+WantedBy=multi-user.target
+EOF
+  write_if_changed "$RADVD_CONF" 0644 <<EOF && ip6_changed=1 || true
+# Managed by ops-scripts (modules/87-adguard.sh): announces $prefix6 as on this network,
+# so devices can reach the DNS server at $ip6. Not a router: AdvDefaultLifetime 0.
+interface $iface {
+  AdvSendAdvert on;
+  AdvDefaultLifetime 0;
+  MinRtrAdvInterval 30;
+  MaxRtrAdvInterval 120;
+  prefix $prefix6 {
+    AdvOnLink on;
+    AdvAutonomous on;
+  };
+  RDNSS $ip6 {
+  };
+};
+EOF
+  ensure_packages radvd   # after its config: its service starts on install
+  systemctl daemon-reload
+  systemctl enable ops-dns-ipv6 radvd >/dev/null 2>&1
+  # The address set last time, if ADGUARD_IPV6 changed since: take it off.
+  prev="$(cat "$IPV6_STATE" 2>/dev/null || true)"
+  [[ -n "$prev" && "$prev" != "$ip6" ]] && ip -6 addr del "$prev/64" dev "$iface" 2>/dev/null || true
+  if (( ip6_changed )); then systemctl restart ops-dns-ipv6 radvd; else systemctl start ops-dns-ipv6 radvd; fi
+  mkdir -p "$(dirname "$IPV6_STATE")"; echo "$ip6" > "$IPV6_STATE"
+  if systemctl is-active --quiet radvd && ip -6 -o addr show dev "$iface" | grep -q " $ip6/64 "; then
+    ok "Fixed IPv6 address $ip6 (announced on the network as $prefix6)"
+  else
+    warn "The fixed IPv6 address $ip6 isn't up (see: systemctl status ops-dns-ipv6 radvd)"
+  fi
+elif [[ -f "$IPV6_UNIT" ]]; then
+  systemctl disable --now ops-dns-ipv6 >/dev/null 2>&1 || true
+  rm -f "$IPV6_UNIT"; systemctl daemon-reload
+  if grep -q '^# Managed by ops-scripts' "$RADVD_CONF" 2>/dev/null; then
+    systemctl disable --now radvd >/dev/null 2>&1 || true
+    rm -f "$RADVD_CONF"
+  fi
+  prev="$(cat "$IPV6_STATE" 2>/dev/null || true)"
+  [[ -n "$prev" ]] && ip -6 addr del "$prev/64" dev "$(ip -o route show default | awk '{ print $5; exit }')" 2>/dev/null || true
+  rm -f "$IPV6_STATE"
+  ok "No fixed IPv6 address any more (ADGUARD_IPV6 is off). Set the router's IPv6 DNS back first, if it pointed here."
+fi
+
 # --- API calls need the login -------------------------------------------------
 if [[ -z "$ADGUARD_PASSWORD" && -r "$CREDS" ]]; then
   ADGUARD_PASSWORD="$(awk '/^password:/ { print $2 }' "$CREDS")"
@@ -225,6 +300,9 @@ if [[ -n "$sync_from" ]]; then
   info "Router: add $ip as the SECOND DHCP DNS server, after ${sync_from#*://}, so devices fall back to it."
 else
   info "Router: set the DHCP DNS server to $ip, so every device uses it."
+fi
+if [[ -n "$ip6" ]]; then
+  info "Router, IPv6 page: set the IPv6 DNS server to $ip6 (or announce none). It never changes."
 fi
 first="${ADGUARD_REWRITES%% *}"; first="${first%%=*}"
 [[ -n "$first" ]] && info "Test from any machine:  dig +short ${first/\*/test} @$ip"

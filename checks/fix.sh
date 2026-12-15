@@ -31,8 +31,10 @@ Fixes:
   adguard-start         Restart AdGuard Home
   adguard-rewrites      Put back the AdGuard rewrites ops-scripts set (ADGUARD_REWRITES)
   adguard-sync-start    Restart adguardhome-sync (second DNS server copying the first)
+  adguard-ipv6          Put back the fixed IPv6 address (ADGUARD_IPV6) and restart radvd
   install-dns-tools     Install dig and rdisc6, used to test DNS answers
   restic-backup         Make an encrypted copy now (ops-restic backup)
+  restic-test-restore   Restore drill: bring a folder back from the newest copy, verify, time it
   tool NAME...          Install these CLI/dev tools again and check that they work,
                         e.g. tool lazygit herdr
 EOF
@@ -149,7 +151,15 @@ case "$fix" in
     ok "adguardhome-sync restarted"
     ;;
   restic-backup) /usr/local/bin/ops-restic backup ;;
+  restic-test-restore) /usr/local/bin/ops-restic test-restore ;;
   install-dns-tools) ensure_packages bind9-dnsutils ndisc6; ok "dig and rdisc6 installed" ;;
+  adguard-ipv6)
+    [[ -f /etc/systemd/system/ops-dns-ipv6.service ]] || die_fix "No fixed IPv6 address is set up here" "Set ADGUARD_IPV6=auto in this machine's settings and re-run the adguard module"
+    systemctl restart ops-dns-ipv6 radvd
+    a="$(cat /var/lib/ops-scripts/adguard-ipv6 2>/dev/null || true)"
+    ip -6 -o addr show | grep -q " $a/64 " && systemctl is-active --quiet radvd ||
+      die_fix "The fixed IPv6 address didn't come back" "See why: systemctl status ops-dns-ipv6 radvd; journalctl -u radvd -n 20"
+    ;;
   adguard-rewrites)
     # Re-run the adguard module with this machine's own settings, so nothing else changes.
     own="$OPS_ROOT/clients/$(hostname -s).env"

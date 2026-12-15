@@ -20,7 +20,7 @@ lives in the scripts. The UI only shows them and runs them.
 | [`checks/audit.sh`, `checks/fix.sh`](#checksauditsh-and-checksfixsh-check-and-repair) | Health and security report, and the fix for each problem | Audit & fix | any server |
 | [`proxmox/new-machine.sh`](#proxmoxnew-machinesh-create-lxcs-and-vms) | Creates LXCs and VMs from recipes and sets them up | New machine, Machines | the Proxmox host |
 | [`ops-app`](#ops-app-your-apps-behind-caddy) | Deploys, updates and backs up Docker apps behind Caddy. Alone, it opens the Apps screen | Apps (offers to install it where missing) | a machine with the `app-proxy` module |
-| [`ops-restic`](#ops-restic-encrypted-copies-elsewhere) | Encrypted copies of folders to a USB drive or the cloud: copy, list, restore | Audit & fix (copy now) | a machine with the `restic` module |
+| [`ops-restic`](#ops-restic-encrypted-copies-elsewhere) | Encrypted copies of folders to a USB drive or the cloud: copy, list, restore, a restore drill | Audit & fix (copy now, restore drill) | a machine with the `restic` module |
 | [`setup.sh`](#setupsh-the-fallback-menu) | A simpler whiptail menu | opens by itself when the UI can't run | any server |
 | [`tools/*.sh`](#tools-run-from-your-laptop) | Copy the repo to a server, launch or destroy EC2 | — | **your laptop** |
 
@@ -143,6 +143,7 @@ sudo ops-restic status                                   # how the last copy wen
 sudo ops-restic snapshots                                # list the copies
 sudo ops-restic restore latest /tmp/restore /srv/data/photos   # bring files back into a folder
 sudo ops-restic check                                    # verify the copies are readable
+sudo ops-restic test-restore                             # restore drill: bring back, verify, time, delete
 sudo ops-restic restic <args>                            # any restic command, settings loaded
 ```
 

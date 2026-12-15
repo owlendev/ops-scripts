@@ -677,9 +677,14 @@ if [[ "$KIND" == lxc ]]; then
         opened+=("$port/$p")
       done
     done <<< "$rules"
-    out="$(pvesh set "$fwpath/options" --enable 1 --policy_in DROP --policy_out ACCEPT 2>&1)" ||
+    # A fixed IPv6 address on the AdGuard machine (ADGUARD_IPV6): it announces its range
+    # (router advertisements), which Proxmox drops unless radv is on.
+    ip6="$(guest_sh "cd /opt/ops-scripts && OPS_CONFIG=$fwq bash -c '. lib/common.sh; load_config; is_true \"\${ENABLE_ADGUARD:-no}\" && adguard_ipv6'" 2>/dev/null || true)"
+    radv=0; [[ "$ip6" == f[cd]*:* ]] && radv=1
+    out="$(pvesh set "$fwpath/options" --enable 1 --policy_in DROP --policy_out ACCEPT --ndp 1 --radv "$radv" 2>&1)" ||
       fail "Proxmox didn't turn on the firewall for $ID: $(tail -1 <<< "$out")" "Look in Proxmox → $ID → Firewall → Options"
     ok "Proxmox firewall for $ID: allows $(printf '%s\n' "${opened[@]}" | sort -u | tr '\n' ' ')and ping; drops the rest"
+    (( radv )) && why "It may announce its IPv6 range (fixed DNS address $ip6): router advertisements allowed."
     if [[ "$(pvejson /cluster/firewall/options | jq -r '.enable // 0')" != 1 ]]; then
       warn "The Proxmox firewall is off for the whole datacenter, so these rules don't apply yet."
       hint "Turn it on once: Datacenter → Firewall → Options → Firewall: Yes. Proxmox keeps its web UI (8006) and SSH reachable from your LAN, and other guests without a firewall of their own aren't affected."

@@ -9,8 +9,8 @@ its section (git history keeps the record).
 For reviewing at a glance. The numbers match the sections below.
 
 **Fix first**
-- [ ] 1. IPv6 DNS from the router breaks `home.internal` (now detected by the audit; a stable address is open)
-- [ ] 2. Backups: turn on the encrypted copies and test a restore (the tools exist now)
+- [ ] 1. IPv6 DNS: turn on AdGuard's fixed address and point the router at `fd53::53` (code done; needs the router)
+- [ ] 2. Backups: turn on the encrypted copies and run a restore drill (code done; needs a place for the copies)
 
 **Smaller fixes**
 - [ ] Try the new machine, DNS and Tailscale features on the real setup
@@ -22,33 +22,38 @@ For reviewing at a glance. The numbers match the sections below.
 - [ ] The "IP in use" check relies on ping
 - [ ] Jellyfin without QuickSync
 - [ ] Immich's database image is pinned by hand
+- [ ] App backups stop apps with a database (a live dump would avoid it)
 
 ## Fix first
 
-### 1. IPv6 DNS from the router breaks `home.internal`
-The STC router announces its own DNS over IPv6, apart from the DHCP (IPv4) setting.
-Devices then ask it for `*.home.internal`, get "doesn't exist", and every local name
-fails at random. Today's workaround: AdGuard's IPv6 address as the router's IPv6 DNS,
-but that address carries STC's prefix, which can change.
+### 1. IPv6 DNS: point the router at the fixed address
+The STC router announces a DNS server over IPv6 too, apart from DHCP. When that isn't AdGuard,
+`*.home.internal` fails now and then. AdGuard's own IPv6 address carries STC's prefix, which
+changes, so the router can't point at it for long. **Done in code:** `ADGUARD_IPV6=auto` (on in
+the `dns` recipe) gives the AdGuard machine the fixed address `fd53::53` (`dns2`: `fd53::54`), and
+radvd there announces `fd53::/64` so devices can reach it; Proxmox's firewall lets that through
+(`radv`); the audit checks the address is up (`adguard.fixed6`) and says what to put in the router.
+**Left, by hand** (walkthrough step 4 has the details):
+1. Inside the dns machine, add `ADGUARD_IPV6=auto` to `/opt/ops-scripts/clients/dns.env`; on the
+   Proxmox host: **Machines → dns → Update** (the same for `dns2`, if it exists).
+2. Router → IPv6/LAN page: IPv6 DNS server `fd53::53` (secondary `fd53::54`), or announce none.
+3. On a laptop, after Wi-Fi off/on: `resolvectl dns` lists only AdGuard; `dig kontor.home.internal
+   @fd53::53` answers. Then the audit on the dns machine passes `adguard.fixed6` and `adguard.ipv6`.
+If the router won't take a `fd…` address as its IPv6 DNS and can't announce none, the fallback is
+turning off IPv6 on the LAN.
 
-**Detected now:** the audit on the AdGuard machine (`adguard.ipv6`) reads the router's
-announcement, asks the server it names for a local name, fails if it doesn't know it, and
-prints AdGuard's current IPv6 address. **Still open:** an address that doesn't change, so the
-router setting never needs redoing. Give the AdGuard LXC a ULA like `fd00::2` (Proxmox:
-`ip6=` on its network card) and announce that, if the router lets you set any IPv6 DNS and
-devices can reach it (they need a route to `fd00::/64`, which the router must announce).
-Or announce no IPv6 DNS at all, if the router allows it. Both need trying on the STC router.
-
-### 2. Backups: what's left
-Done: the nightly Proxmox job (`new-machine.sh --backup-job`, and a warning for machines no job
-includes), and encrypted copies of `/srv/data` and `/srv/backups` elsewhere (the `restic` module,
-`ops-restic`). Still open:
-- **Turn it on and test a restore**: pick where the copies go (a USB drive, or B2/S3), enable
-  `restic` on the apps VM, make the first copy, restore a folder, and write down how long it took.
-  Also restore one app from `ops-app backup` on a fresh VM.
-- `ops-app backup` stops each app for a few seconds. Apps with a database container could
-  instead dump it (`pg_dump`/`mysqldump`) live. A per-app hook would allow that. Low priority:
-  the pause is at 03:30.
+### 2. Backups: turn them on and run a restore drill
+**Done in code:** the nightly Proxmox job, encrypted copies elsewhere (`restic` module,
+`ops-restic`), a restore drill (`ops-restic test-restore`: restores, verifies, times it; the audit
+warns until one is done and after 6 months), and `ops-app restore` on a new VM says how to make the
+app again first. **Left, by hand:**
+1. Pick where the copies go: a USB drive mounted with `nofail` in `/etc/fstab`, or a B2/S3 bucket.
+2. On the apps VM: `ENABLE_RESTIC=yes` and `RESTIC_REPOSITORY=…` in its settings, run the module
+   ([Copies elsewhere](homelab/README.md#copies-elsewhere-restic)), save `/etc/ops-restic/password`
+   in a password manager, and make the first copy: `sudo ops-restic backup`.
+3. `sudo ops-restic test-restore`, and write the time it printed here.
+4. Once: restore one app from `ops-app backup` on a throwaway VM (the steps under "When the apps VM
+   is gone" in the same page), then delete that VM.
 
 ## Smaller fixes
 
@@ -57,7 +62,8 @@ includes), and encrypted copies of `/srv/data` and `/srv/backups` elsewhere (the
   a second AdGuard machine (`dns2`) copying the first (adguardhome-sync), `/dev/net/tun` for
   Tailscale in an LXC, the Proxmox firewall for containers, `--backup-job`, the `restic`
   module (only tested with a stand-in restic), the Tailscale API steps
-  (`TAILSCALE_API_KEY`, and the OAuth client `TAILSCALE_OAUTH_CLIENT_*`), and the new audit checks for Caddy and AdGuard, `ops-app upgrade` on a real Nextcloud, and the
+  (`TAILSCALE_API_KEY`, and the OAuth client `TAILSCALE_OAUTH_CLIENT_*`), and the new audit checks for Caddy and AdGuard, the fixed IPv6 address with radvd (only tried in a
+  Docker container), `ops-app upgrade` on a real Nextcloud, and the
   Machines menu in `setup.sh` (the fallback menu, on the Proxmox host). Each prints how to fix it when it fails; remove this line once they've run.
 - **`PROXY_TLS=cloudflare` is untested**: the xcaddy build and DNS challenge haven't
   been run. Also: this Caddy version has no `prefer_wildcard`, so each app gets its
@@ -74,6 +80,9 @@ includes), and encrypted copies of `/srv/data` and `/srv/backups` elsewhere (the
 - **Kontor's trusted proxy**: with `KONTOR_TRUST_PROXY=1`, another app on the proxy
   network could fake `X-Forwarded-For`. Kontor could trust only the proxy subnet
   (`PROXY_SUBNET`).
+- **App backups stop apps with a database**: `ops-app backup` stops each app for a few seconds.
+  Apps with a database container could instead dump it (`pg_dump`/`mysqldump`) live, with a
+  per-app hook. Low priority: the pause is at 03:30.
 - **The "IP in use" check** pings the address. Devices that ignore ping pass it.
   Suggest a DHCP reservation, or an address outside the router's DHCP range (the UI says so).
 - **Jellyfin without QuickSync**: the N100's iGPU isn't passed to the apps VM, so video

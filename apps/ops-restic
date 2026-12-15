@@ -6,12 +6,15 @@
 #   sudo ops-restic snapshots                   list the copies
 #   sudo ops-restic restore latest /tmp/r [/srv/data/photos]   bring files back, into a folder
 #   sudo ops-restic check                       verify the copies can be read
+#   sudo ops-restic test-restore [path] [--into DIR]   restore drill: bring back a folder from
+#                                               the newest copy, verify it, time it, delete it
 #   sudo ops-restic status                      how the last run went
 #   sudo ops-restic restic <args>               any restic command, with the settings loaded
 set -euo pipefail
 
 CONF="${OPS_RESTIC_CONF:-/etc/ops-restic/env}"              # override for tests only
 STATE="${OPS_RESTIC_STATE:-/var/lib/ops-scripts/restic-last}"
+TEST_STATE="${OPS_RESTIC_TEST_STATE:-/var/lib/ops-scripts/restic-restore-test}"   # checks/audit.sh reads it
 if [[ -t 1 ]]; then R=$'\033[31m' G=$'\033[32m' Y=$'\033[33m' B=$'\033[1m' N=$'\033[0m'; else R="" G="" Y="" B="" N=""; fi
 ok()   { printf '%sOK%s   %s\n' "$G" "$N" "$*"; }
 warn() { printf '%sWARN%s %s\n' "$Y" "$N" "$*" >&2; }
@@ -77,6 +80,56 @@ case "$cmd" in
     ok "Restored into $target (the files keep their full paths inside it)"
     ;;
   check) restic check "$@" ;;
+  test-restore)
+    # A copy you've never restored from is a hope, not a backup. This restores one folder
+    # (default: the app backups, else the first of RESTIC_PATHS) from the newest copy into
+    # a temporary folder, lets restic verify every file it wrote, and records how long it
+    # took and how much came back (the audit reminds you when it's been a while).
+    only="" into="${OPS_RESTIC_TMP:-/var/tmp}"
+    while (( $# )); do
+      case "$1" in
+        --into) into="${2:-}"; shift 2 ;;
+        *) only="$1"; shift ;;
+      esac
+    done
+    if [[ -z "$only" ]]; then
+      read -ra paths <<< "${OPS_RESTIC_PATHS:-}"
+      for p in "${paths[@]}"; do [[ "$p" == */backups ]] && only="$p"; done
+      only="${only:-${paths[0]:-}}"
+    fi
+    [[ "$only" == /* ]] || fail "Which folder to restore? None given and RESTIC_PATHS is empty" "e.g. sudo ops-restic test-restore /srv/backups"
+    repo_reachable || fail "$RESTIC_REPOSITORY isn't on a mounted drive (the USB drive unplugged?)" "Plug it in and mount it, then try again"
+    [[ -d "$into" ]] || fail "No folder $into to restore into" "Give one with --into, e.g. --into /mnt/usb/tmp"
+    # Room for it: roughly the size of the folder as it is now.
+    if [[ -e "$only" ]]; then
+      need="$(du -sk "$only" 2>/dev/null | cut -f1)"; free="$(df -Pk "$into" | awk 'NR == 2 { print $4 }')"
+      (( ${need:-0} < ${free:-0} * 9 / 10 )) ||
+        fail "$only is about $((need / 1024)) MB, more than $into has free ($((free / 1024)) MB)" \
+          "Restore a smaller folder inside it (e.g. sudo ops-restic test-restore $only/<app>), or give a roomier place: --into DIR"
+    fi
+    target="$(mktemp -d -p "$into" ops-restic-test.XXXX)"
+    trap 'rm -rf "$target"' EXIT
+    test_record() { # status message
+      mkdir -p "$(dirname "$TEST_STATE")"
+      printf 'time=%s\nstatus=%s\nmessage=%s\n' "$(date +%s)" "$1" "$2" > "$TEST_STATE"
+    }
+    printf '%sRestoring%s %s from the newest copy into %s (then deleted)\n' "$B" "$N" "$only" "$target"
+    start="$(date +%s)"
+    if ! restic restore latest --target "$target" --include "$only" --verify; then
+      test_record failed "restoring $only failed"
+      fail "The restore failed (see above)" "Can this machine read the copies? sudo ops-restic snapshots, then: sudo ops-restic check"
+    fi
+    secs=$(( $(date +%s) - start ))
+    files="$(find "$target" -type f | wc -l)"
+    if (( files == 0 )); then
+      test_record failed "the newest copy holds nothing under $only"
+      fail "The newest copy holds nothing under $only" "Is it in RESTIC_PATHS? See what the copies hold: sudo ops-restic restic ls latest"
+    fi
+    size="$(du -sh "$target" | cut -f1)"
+    took="$((secs / 60))m $((secs % 60))s"
+    test_record ok "$only: $files files, $size, in $took"
+    ok "Restored and verified $only: $files files, $size, in $took. Deleted the restored copy again."
+    ;;
   status)
     if [[ -r "$STATE" ]]; then
       t="$(sed -n 's/^time=//p' "$STATE")"
@@ -86,8 +139,14 @@ case "$cmd" in
     fi
     echo "Next run: $(systemctl list-timers ops-restic.timer --no-legend 2>/dev/null | awk '{print $1, $2, $3}')"
     echo "Repository: $RESTIC_REPOSITORY"
+    if [[ -r "$TEST_STATE" ]]; then
+      t="$(sed -n 's/^time=//p' "$TEST_STATE")"
+      echo "Last restore drill: $(date -d "@$t" '+%Y-%m-%d') — $(sed -n 's/^status=//p' "$TEST_STATE"): $(sed -n 's/^message=//p' "$TEST_STATE")"
+    else
+      echo "Last restore drill: never. Try one: sudo ops-restic test-restore"
+    fi
     ;;
   restic) restic "$@" ;;
-  help|-h|--help) sed -n '2,11p' "$0" | sed 's/^# \{0,1\}//' ;;
+  help|-h|--help) awk 'NR > 1 && !/^#/ { exit } NR > 1 { sub(/^# ?/, ""); print }' "$0" ;;
   *) fail "Unknown command: $cmd" "See: ops-restic help" ;;
 esac

@@ -298,6 +298,22 @@ if [[ -x /opt/AdGuardHome/AdGuardHome ]]; then
       fi
     fi
 
+    # The fixed IPv6 address (ADGUARD_IPV6), announced on the network by radvd.
+    fixed6="$(cat /var/lib/ops-scripts/adguard-ipv6 2>/dev/null || true)"
+    if [[ -n "$fixed6" ]]; then
+      if ! ip -6 -o addr show 2>/dev/null | grep -q " $fixed6/64 "; then
+        check fail adguard.fixed6 "The fixed IPv6 address $fixed6 isn't on this machine: devices told to use it get no answer" adguard-ipv6 \
+          "Put the address back and restart radvd"
+      elif ! systemctl is-active --quiet radvd; then
+        check fail adguard.fixed6 "radvd isn't running: devices may not reach $fixed6" adguard-ipv6 "Put the address back and restart radvd"
+      elif ! dig +time=2 +tries=1 +noall +comments ops-audit.invalid A @"$fixed6" 2>/dev/null | grep -q 'status:'; then
+        check warn adguard.fixed6 "AdGuard doesn't answer on its fixed IPv6 address $fixed6" "" \
+          "AdGuard → Settings → DNS settings: listen on all addresses (0.0.0.0), then re-check"
+      else
+        check pass adguard.fixed6 "Fixed IPv6 address $fixed6 is up and announced (radvd)"
+      fi
+    fi
+
     # The router also hands devices a DNS server over IPv6 (router advertisements), apart
     # from DHCP. If that one doesn't know the local names, they fail now and then.
     if ! command -v rdisc6 >/dev/null; then
@@ -305,7 +321,8 @@ if [[ -x /opt/AdGuardHome/AdGuardHome ]]; then
         install-dns-tools "Install the DNS test tools (dig, rdisc6)"
     else
       iface="$(ip -o route show default 2>/dev/null | awk '{ print $5; exit }')"
-      ra="$(rdisc6 -1 -r 2 -w 1500 "${iface:-eth0}" 2>/dev/null || true)"
+      # All answers, not just the first: with ADGUARD_IPV6 this machine announces too.
+      ra="$(rdisc6 -r 2 -w 1500 "${iface:-eth0}" 2>/dev/null || true)"
       mapfile -t ra_dns < <(sed -n 's/^ *Recursive DNS server *: *//p' <<< "$ra" | sort -u)
       own6="$(ip -6 -o addr show scope global 2>/dev/null | awk '{ sub(/\/.*/, "", $4); print $4 }' | tr '\n' ' ')"
       # A name to ask: the first local name ops set, else just this machine's own address.
@@ -331,7 +348,11 @@ if [[ -x /opt/AdGuardHome/AdGuardHome ]]; then
           check pass adguard.ipv6 "The DNS server your router announces over IPv6 knows the local names (${ra_dns[*]})"
         else
           check fail adguard.ipv6 "Your router announces another DNS server over IPv6 (${bad6% }): devices that ask it get 'doesn't exist' for local names, now and then" "" \
-            "On the router's IPv6/LAN page, announce no DNS server over IPv6, or this machine's address: ${own6:-<none: this machine has no global IPv6>}(this changes when your ISP changes the prefix; this check will tell you)"
+            "$(if [[ -n "$fixed6" ]]; then
+                 echo "On the router's IPv6/LAN page, set the IPv6 DNS server to $fixed6 (fixed: ADGUARD_IPV6), or announce none"
+               else
+                 echo "Give this machine a fixed IPv6 address (ADGUARD_IPV6=auto in its settings, re-run the adguard module), then set the router's IPv6 DNS server to it (fd53::53), or announce none"
+               fi)"
         fi
         detail "this machine's IPv6: ${own6:-none}"
       fi
@@ -368,6 +389,24 @@ if [[ -r /etc/ops-restic/env ]]; then
   fi
   if ! systemctl is-enabled --quiet ops-restic.timer 2>/dev/null; then
     check warn restic.timer "Nightly copies are off (ops-restic.timer isn't enabled)" "" "Re-run the restic module"
+  fi
+  # Copies nobody has restored from may not restore: a drill every few months.
+  drill=/var/lib/ops-scripts/restic-restore-test
+  if [[ -r "$last" ]]; then
+    if [[ ! -r "$drill" ]]; then
+      check warn restic.restore "No restore tried yet: the copies are untested" restic-test-restore \
+        "Restore a folder from the newest copy into a temporary one, verify it, and time it"
+    else
+      t="$(sed -n 's/^time=//p' "$drill")"; st="$(sed -n 's/^status=//p' "$drill")"; msg="$(sed -n 's/^message=//p' "$drill")"
+      days=$(( ($(date +%s) - ${t:-0}) / 86400 ))
+      if [[ "$st" != ok ]]; then
+        check fail restic.restore "The last restore drill failed ${days} day(s) ago: $msg" restic-test-restore "Try the restore drill again (it prints why if it fails)"
+      elif (( days > 180 )); then
+        check warn restic.restore "The last restore drill was ${days} days ago" restic-test-restore "Do it again (twice a year is enough)"
+      else
+        check pass restic.restore "Restore drill ${days} day(s) ago: $msg"
+      fi
+    fi
   fi
 fi
 

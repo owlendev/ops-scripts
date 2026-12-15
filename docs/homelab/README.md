@@ -144,5 +144,23 @@ sudo ops-restic backup                # the first copy (can take hours); afterwa
   the copy refuses to run instead of filling the system disk, and the audit shows it.
 - **Audit & fix** fails when the last copy failed or is more than 36 hours old; Enter copies now.
 - Once a week the copy also reads back 5% of the data to prove it's readable.
-- **Try a restore** once, so you know it works: `sudo ops-restic restore latest /tmp/restore /srv/data/photos`,
+- **Try a restore**, so you know it works: `sudo ops-restic test-restore` brings the app backups
+  back from the newest copy into a temporary folder, has restic verify every file, prints how many
+  files and how long it took, and deletes them again (another folder: `sudo ops-restic test-restore
+  /srv/data/photos`; short on room: `--into /mnt/usb/tmp`). The audit warns until you've done one,
+  and again after 6 months.
+- To look at the files yourself: `sudo ops-restic restore latest /tmp/restore /srv/data/photos`,
   then look in `/tmp/restore/srv/data/photos`.
+
+**When the apps VM is gone**, on a new one: make the apps VM again (**New machine** → `apps`), set
+up the `restic` module with the same `RESTIC_REPOSITORY` and `RESTIC_PASSWORD` (the one you saved),
+and bring the folders back. Restoring straight over `/` is refused on purpose, so restore into a
+folder and move things into place: `sudo ops-restic restore latest /srv/restore`, then
+`sudo mv /srv/restore/srv/data/* /srv/data/` (the same for `/srv/backups`). Do it before the new VM's
+first nightly copy (04:30): `latest` is the newest copy from any machine, and after that it would be
+the new, empty one. `sudo ops-restic snapshots` lists them all, to pick by ID instead.
+
+Then each app: make it again **with the same name**, and restore its newest backup from
+`/srv/backups/<name>/`. Run the restore first and it tells you the exact `ops-app new` or
+`ops-app deploy` command (backups made from now on record where each app came from):
+`sudo ops-app restore <name> <file> --yes`, make the app as it says, then the same restore again.

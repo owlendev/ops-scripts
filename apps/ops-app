@@ -285,6 +285,9 @@ cmd_new() {
   done
   [[ -f "$d/.env" ]] && chmod 600 "$d/.env"
   ok "Created $d"
+  # Where it came from, kept in its backups: restoring on a new machine says how to make it again.
+  meta_set "$name" FROM_TEMPLATE "$tpl"
+  [[ -n "$image" ]] && meta_set "$name" FROM_IMAGE "$image"
   # Folders for its big files, on the data disk (template.conf: DIRS, DIR_OWNER, DIR_MODE).
   if [[ -n "$DIRS" ]]; then
     mountpoint -q "$DATA" ||
@@ -1084,6 +1087,9 @@ backup_one() {
   {
     echo "app=$name"; echo "date=$(date -Is)"; echo "host=$(hostname)"
     [[ -d "$d/.git" ]] && echo "commit=$(git -C "$d" rev-parse HEAD)"
+    # How to make the app again on a new machine (cmd_restore reads these).
+    echo "git_url=$(meta_get "$name" GIT_URL)"; echo "branch=$(meta_get "$name" BRANCH)"
+    echo "template=$(meta_get "$name" FROM_TEMPLATE)"; echo "image=$(meta_get "$name" FROM_IMAGE)"
     echo "volumes=$(tr '\n' ' ' <<< "$vols")"
     echo "skipped=${skipped% }"
   } > "$tmp/backup.txt"
@@ -1132,6 +1138,21 @@ cmd_restore() {
   [[ -f "$file" ]] || fail "No backup file $file" "List them: sudo ops-app backups $name"
   d="$APPS_DIR/$name"
   info "Backup: $(tar -xzOf "$file" ./backup.txt | tr '\n' ' ')"
+  # Not here yet (a new machine): it must be made again first, with the same name, so its
+  # proxy route, volumes and code exist; the restore then puts the data and .env back.
+  if [[ ! -f "$d/compose.yml" && ! -f "$d/compose.yaml" && ! -f "$d/docker-compose.yml" && ! -f "$d/docker-compose.yaml" ]]; then
+    local info_txt how url br tpl im
+    info_txt="$(tar -xzOf "$file" ./backup.txt 2>/dev/null || true)"
+    url="$(sed -n 's/^git_url=//p' <<< "$info_txt")"; br="$(sed -n 's/^branch=//p' <<< "$info_txt")"
+    tpl="$(sed -n 's/^template=//p' <<< "$info_txt")"; im="$(sed -n 's/^image=//p' <<< "$info_txt")"
+    if [[ -n "$url" ]]; then how="sudo ops-app deploy $name $url${br:+ --branch $br}"
+    elif [[ -n "$im" ]]; then how="sudo ops-app new $name --image $im"
+    elif [[ -n "$tpl" ]]; then how="sudo ops-app new $name --template $tpl"
+    else how="sudo ops-app new $name --template <the one it used> (or: ops-app deploy $name <its git url>)"
+    fi
+    fail "There's no app $name on this machine to restore into" \
+      "Make it again first, with the same name: $how   Then run this restore again. Its big files under $DATA aren't in this backup: bring those back with ops-restic first."
+  fi
   (( yes )) || fail "Restoring replaces $name's current data with this backup" "Run again with --yes (a backup of the current state is made first, so it can be undone)"
 
   step "Back up the current state first"
