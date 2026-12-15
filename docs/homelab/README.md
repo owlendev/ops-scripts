@@ -7,6 +7,7 @@ Run Kontor, Nextcloud and anything else on Proxmox, each at its own name with HT
 ```
 Proxmox
 ├── LXC "dns"   192.168.1.2    AdGuard Home: ad blocking + *.home.internal -> 192.168.1.50
+│                (and fd53::53, its fixed IPv6 address for the router)
 └── VM  "apps"  192.168.1.50   Docker
       ├── caddy       the ONLY container with ports (80, 443); picks the app by name
       ├── kontor      ┐ on the shared "proxy" network, no ports of their own,

@@ -99,6 +99,22 @@ proxmox/new-machine.sh --remove 101 --destroy   # delete it from Proxmox too, wi
 proxmox/new-machine.sh --backup-job     # a nightly Proxmox backup of every machine (if none yet)
 ```
 
+Options when creating one (the UI asks for them; from the shell, the required ones must be given):
+
+| Option | Default | What |
+|---|---|---|
+| `--recipe` | required | Which `machines/*.env` recipe (`dns`, `apps`, `lxc`, `vm`) |
+| `--name` | the recipe's name | The machine's name (its hostname) |
+| `--ip` | required | Fixed address with its size, e.g. `192.168.1.2/24` (checked to be free first) |
+| `--gateway` / `--dns` | the bridge's gateway / the gateway | The router, and the DNS server it uses (the UI fills in the AdGuard machine when one exists) |
+| `--id` | the next free one | Proxmox ID |
+| `--bridge` / `--storage` | `vmbr0` / the storage with the most room | Where its network card and disk go |
+| `--user` / `--ssh-key` | required | Your login user inside it, and the public key to log in with |
+| `--cores` / `--memory` / `--disk` | the recipe's `PVE_*` | CPU cores, memory in MB, disk in GB |
+| `--set KEY=value` | none | Any setting for it, repeatable, e.g. `--set TIMEZONE=Asia/Riyadh --set ENABLE_TAILSCALE=yes` (written into its settings file) |
+
+`proxmox/new-machine.sh --help` prints the short version.
+
 No `sudo` here: you're root on Proxmox. In the UI: **New machine**, and **Machines** (Enter
 on one to update, finish, forget or delete it).
 More: [Home lab on Proxmox](homelab/README.md).
@@ -117,6 +133,9 @@ sudo ops-app update kontor                           # back up, pull, rebuild, c
 sudo ops-app upgrade nextcloud --yes                 # Nextcloud to its newest major, one at a time
 sudo ops-app backup --all                            # (also runs nightly)
 sudo ops-app doctor                                  # check the proxy, DNS and every app
+sudo ops-app backups kontor                          # list its backups
+sudo ops-app restore kontor <file> --yes             # put one back (a backup of now is made first)
+sudo ops-app reload                                  # re-read Caddy's config after editing it by hand
 ops-app help                                         # everything else
 ```
 

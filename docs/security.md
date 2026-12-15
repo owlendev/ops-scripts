@@ -50,6 +50,8 @@ settings open: `SSH_PORT` (from `SSH_ALLOW_FROM` only, if set), HTTP/HTTPS
 (`FIREWALL_ALLOW_HTTP/HTTPS`), DNS and the web UI on an AdGuard machine, Tailscale's
 41641/udp, `FIREWALL_EXTRA_PORTS`, and ping. Everything else coming in is dropped. Its rules carry
 an `ops-scripts` comment and are replaced on every **Update**; rules you add yourself are kept.
+On an AdGuard machine with a fixed IPv6 address (`ADGUARD_IPV6`), it also lets the container send
+router advertisements (the firewall's `radv` option), so devices learn how to reach that address.
 
 They only apply while the firewall is on for the whole datacenter (**Datacenter → Firewall →
 Options → Firewall: Yes**). Proxmox then still allows its web UI (8006) and SSH from your LAN.
@@ -66,8 +68,10 @@ Options → Firewall: Yes**). Proxmox then still allows its web UI (8006) and SS
 - Docker containers publishing ports that UFW doesn't allow (Docker bypasses UFW). Ports UFW allows anyway, like 80/443 on a reverse proxy, are fine.
 - nginx version hiding
 - the app proxy (where it runs): Caddy running with a valid config, no other container publishing ports, the root certificate exported for `http://ca.<domain>`
-- AdGuard Home (where it runs): the service is up, it answers DNS on port 53, the local names ops-scripts set (`ADGUARD_REWRITES`) answer with the right address, that the DNS server your router announces over IPv6 knows them too, and on a second DNS server, that copying from the first one runs
+- AdGuard Home (where it runs): the service is up, it answers DNS on port 53, the local names ops-scripts set (`ADGUARD_REWRITES`) answer with the right address, the fixed IPv6 address (`ADGUARD_IPV6`) is up, announced and answering, the DNS server your router announces over IPv6 knows the local names too, and on a second DNS server, that copying from the first one runs
+- encrypted copies elsewhere (where the `restic` module runs): the last copy worked and is under 36 hours old, the nightly timer is on, and a restore drill (`ops-restic test-restore`) worked in the last 6 months
 - whether Tailscale is connected
+- the CLI and dev tools the modules installed are still there and run
 - whether IMDSv2 is enforced (on EC2)
 
 Every problem that can be fixed automatically comes with a fix. Apply it from **Audit & fix** in `./ops` with Enter, or by hand with the `sudo checks/fix.sh …` command printed under it. See [Audit & fix](ops-ui.md#audit--fix).

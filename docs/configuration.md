@@ -37,9 +37,12 @@ All variables are in `config/default.env`. The main ones:
 | Variable | Default | Notes |
 |---|---|---|
 | `ENABLE_<MODULE>` | see above | `yes` / `no` per module |
+| `LOG_FILE` | `/var/log/ops-bootstrap.log` | Where `bootstrap.sh` writes its log |
+| `RUN_AUDIT` | `yes` | Run `checks/audit.sh` at the end of `bootstrap.sh` |
 | `ADMIN_USER` | `ubuntu` | Your login user (`admin` on Debian AMIs) |
 | `TIMEZONE` | `UTC` | e.g. `Asia/Riyadh` |
 | `HOSTNAME_FQDN` | empty | e.g. `web1.acme.com` |
+| `BASE_PACKAGES` | curl, git, vim, htop, tmux, jq, dig, mtr… | apt packages the `base-tools` module installs (the full list is in `config/default.env`); add yours with `EXTRA_PACKAGES` instead of replacing it |
 | `EXTRA_PACKAGES` | empty | Space-separated extra apt packages |
 | `CLI_TOOLS` | 19 tools | apt package names for `cli-tools` |
 | `CLI_SHELL_INTEGRATION` | `yes` | `ll`/`lt` aliases, `z`, fzf key bindings |
@@ -53,12 +56,15 @@ All variables are in `config/default.env`. The main ones:
 | `SWAP_SIZE` | `auto` | `auto`, `0`, `1G`, `4G`… |
 | `FIREWALL_ALLOW_HTTP` / `_HTTPS` | `yes` | |
 | `FIREWALL_EXTRA_PORTS` | empty | e.g. `"8080/tcp 51820/udp"` |
+| `FAIL2BAN_BANTIME` / `FAIL2BAN_FINDTIME` / `FAIL2BAN_MAXRETRY` | `1h` / `10m` / `5` | fail2ban bans an address for `BANTIME` after `MAXRETRY` failed SSH logins within `FINDTIME` |
 | `SSH_PORT` | `22` | See [changing the SSH port](security.md#changing-the-ssh-port) |
 | `SSH_ALLOW_FROM` | empty | Limit SSH in UFW to a CIDR |
 | `SSH_ALLOW_USERS` | empty | sshd `AllowUsers` |
 | `SSH_ALLOW_TCP_FORWARDING` | `yes` | Needed for `ssh -L` tunnels to databases |
 | `AUTO_UPDATES_REBOOT` | `no` | Let unattended-upgrades reboot at `AUTO_UPDATES_REBOOT_TIME` |
 | `REBOOT_IF_REQUIRED` | `no` | Reboot at the end of bootstrap if a kernel update needs it |
+| `DOCKER_ADD_ADMIN_TO_GROUP` | `yes` | Put `ADMIN_USER` in the `docker` group (docker without sudo; that's root-equivalent) |
+| `INSTALL_CERTBOT` | `yes` | With the `nginx` module: install certbot for Let's Encrypt certificates |
 | `CERTBOT_DOMAINS` / `CERTBOT_EMAIL` | empty | Request a Let's Encrypt cert (DNS must already point to the server) |
 | `TAILSCALE_ADVERTISE_ROUTES` | empty | Subnet router: LAN addresses tailnet devices may reach, e.g. `"192.168.1.50/32 192.168.1.2/32"` |
 | `TAILSCALE_SPLIT_DNS` | empty | Split DNS for the tailnet: `domain=server` pairs, e.g. `"home.internal=192.168.1.2"` (several servers: `=192.168.1.2,192.168.1.3`) |
@@ -76,10 +82,10 @@ All variables are in `config/default.env`. The main ones:
 | `ADGUARD_USER` / `ADGUARD_PASSWORD` | `admin` / generated | Web UI login. The password is a **secret**; generated ones go to `/root/adguard-admin.txt` (root-only). It stays there on purpose: re-runs log in to AdGuard's API with it to change local names (AdGuard has no API tokens), and a second DNS server reads it |
 | `ADGUARD_UPSTREAMS` | empty | Upstream DNS servers (default: AdGuard's Quad9 over HTTPS) |
 | `ADGUARD_IPV6` | empty (`auto` in the `dns` recipe) | A fixed IPv6 address for the router's IPv6 DNS setting, which the ISP's prefix can't change: `auto` = `fd53::53` (`fd53::54` on a second AdGuard that copies the first), or a private address of your own (`fc00::/7`); empty/`off` = none. The machine announces its `/64` with radvd (as no one's router) so devices can reach it; on Proxmox, the machine's firewall then allows that (`radv`) |
+| `ADGUARD_SYNC_FROM` | empty | Makes this a **second DNS server**: the first AdGuard's address. Its settings are copied here every 10 minutes (adguardhome-sync). `off` stops copying |
+| `ADGUARD_SYNC_USER` / `ADGUARD_SYNC_PASSWORD` | `admin` / empty | The first AdGuard's login. Empty password = the same as `ADGUARD_PASSWORD`; it's kept after the first run. A **secret** |
 | `RESTIC_REPOSITORY` | empty | Where the `restic` module copies to: `/mnt/usb/restic` (a mounted drive), `b2:bucket:path`, `s3:…`, `sftp:user@host:/path`, `rclone:remote:path` |
 | `RESTIC_PASSWORD` | generated | Encrypts the copies. Generated ones are in `/etc/ops-restic/password`: **save it elsewhere**, without it the copies can't be read. A **secret** |
 | `RESTIC_PATHS` / `RESTIC_EXCLUDE` | `/srv/data /srv/backups` / empty | What to copy, and what to leave out |
 | `RESTIC_TIME` / `RESTIC_KEEP` | `04:30` / `--keep-daily 7 --keep-weekly 4 --keep-monthly 6` | When (after the app backups), and which old copies stay |
 | `RESTIC_ENV` | empty | Cloud login, e.g. `"B2_ACCOUNT_ID=… B2_ACCOUNT_KEY=…"`. Kept after the first run. A **secret** |
-| `ADGUARD_SYNC_FROM` | empty | Makes this a **second DNS server**: the first AdGuard's address. Its settings are copied here every 10 minutes (adguardhome-sync). `off` stops copying |
-| `ADGUARD_SYNC_USER` / `ADGUARD_SYNC_PASSWORD` | `admin` / empty | The first AdGuard's login. Empty password = the same as `ADGUARD_PASSWORD`; it's kept after the first run. A **secret** |

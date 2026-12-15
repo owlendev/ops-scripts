@@ -10,7 +10,8 @@ This repo is only for **preparing** a server. Deploying the client's application
 fresh server ──► ./ops (terminal UI) ─┐
              └─► bootstrap.sh -c      ─┴─► updated · firewalled · SSH keys only · fail2ban · auto security updates
                                            (+ optional: modern CLI tools, Neovim/LazyVim, lazygit, lazydocker, herdr,
-                                              Tailscale, nginx/HTTPS, Docker, AWS CLI)
+                                              Tailscale, nginx/HTTPS, Docker, AWS CLI, Caddy for apps,
+                                              AdGuard DNS, encrypted copies elsewhere with restic)
 ```
 
 **The terminal UI is the default way to use it:**
@@ -38,7 +39,7 @@ sudo ./ops                                            # Guided setup, then Audit
 Open ports 22 (your IP only) and 80/443 in the cloud firewall first.
 Full steps: **[docs/getting-started.md](docs/getting-started.md)**.
 
-### A home lab on Proxmox (AdGuard, your apps with HTTPS, Tailscale)
+### A home lab on Proxmox (AdGuard, your apps with HTTPS, Tailscale, backups)
 
 ```bash
 # in the Proxmox web UI → your node → Shell (you're root there: no sudo)
@@ -70,7 +71,7 @@ Overview: **[docs/homelab/](docs/homelab/README.md)**. First time? Follow the
 | [Security notes and audit](docs/security.md) | Read once: firewalls, Docker vs UFW, lockouts, HTTPS |
 | [Secrets and keys](docs/secrets.md) | Generating passwords, app secrets, SSH and EC2 keys |
 | **Home lab** | |
-| [Home lab on Proxmox](docs/homelab/README.md) | How it fits together, creating machines, recipes, backups |
+| [Home lab on Proxmox](docs/homelab/README.md) | How it fits together, creating machines, recipes, backups, encrypted copies elsewhere and getting it all back |
 | [Apps (ops-app)](docs/homelab/apps.md) | Deploy from Git, templates, names, updates, backups, examples |
 | [How ops-app and Caddy work](docs/homelab/how-it-works.md) | A request's journey, the Caddyfile, sites, the proxy network, route/unroute, certificates |
 | [Walkthrough](docs/homelab/walkthrough.md) | A real setup start to finish, with every hiccup and a troubleshooting table |
