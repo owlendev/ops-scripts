@@ -76,6 +76,8 @@ One command, safe to re-run. It:
    - empty internal secrets (`SECRET_KEY`, `*_PASSWORD`, `JWT_SECRET`...) get random values;
    - keys from other services (`SMTP_*`, `STRIPE_*`, `AWS_*`...) are left for you, and every
      setting still empty is listed with its comment from `.env.example`;
+   - a name it can't guess? Say what it is with a comment line above it in `.env.example`
+     ([details](#settings-it-cant-guess));
    - compose profiles that only add the app's own front door (Kontor's
      `tailscale`/`caddy`/`cloudflare`) are turned off, since the shared Caddy does that job.
 3. **puts it behind Caddy**: picks the web service and joins it to the proxy network.
@@ -91,6 +93,50 @@ sudo ops-app update kontor      # backs up, pulls, rebuilds, checks it answers; 
 sudo ops-app rollback kontor    # back to the version before the last update
 sudo ops-app env kontor         # its settings (secrets hidden), and what's still empty
 ```
+
+### Update by itself when you push
+
+Off by default, per app, because an update can change data. To turn it on:
+
+```bash
+sudo ops-app auto kontor on      # off: sudo ops-app auto kontor off
+sudo ops-app auto                # which apps do, and any version that failed
+```
+
+Every 10 minutes (`APPS_AUTO_EVERY`) the VM looks for new commits on the app's branch. When there
+are some, it runs the normal `update`: backup, build, check it answers. The app stops for a
+moment during the backup, whatever the time of day.
+
+- **A version that doesn't build or answer** is rolled back, and not tried again. Your next push is.
+  With [alerts](../alerts.md) on, you get a message.
+- **Only the code goes back.** If the broken version changed the database when it started, restore the
+  backup made just before it: `sudo ops-app backups kontor`.
+- **An app you rolled back or restored yourself stays there** until you run `ops-app update` on it.
+- It checks that the app *answers* (any page below HTTP 500), not that it works. Push to that
+  branch only what you'd deploy.
+- What it did: `journalctl -u ops-app-auto --since today`.
+
+There's no webhook on purpose: the VM asks the Git server, so nothing at home has to be reachable
+from the internet.
+
+### Settings it can't guess
+
+`deploy` decides from a setting's name whether it's an address or a secret. For other names, put
+a comment line above the setting in the repo's `.env.example`:
+
+```bash
+# Signs the download links
+# ops-app: secret
+LINK_SIGNER=
+# ops-app: url
+WHERE_AM_I=
+```
+
+`secret` = a random value, `url` = `https://<name>.home.internal`, `host` = the same without
+`https://`, `skip` = leave it for me (for a name that looks like a secret but comes from
+another service). Only empty settings are filled (addresses also when they say `localhost`).
+
+### Updates and your settings
 
 Your `.env` is never overwritten by an update. When the new code has settings your
 `.env` lacks, `update` lists them.
@@ -130,6 +176,10 @@ while its data volumes and its files that aren't in Git (`.env`, config folders)
 copied to `/srv/backups/<app>/`. Caddy's certificate authority is included. Only the
 newest 4 per app are kept (`APPS_BACKUP_KEEP`); each new backup deletes the oldest. They
 hold secrets, so they're root-only.
+
+**Audit & fix** fails when the last nightly run failed, or an app has no backup from the last
+36 hours. To hear about it without looking, turn on [alerts](../alerts.md). Backups, updates and
+restores run one at a time: a second one waits for the first.
 
 Volumes that are only a **cache** are left out, so backups stay small and the app's pause
 stays short: any volume whose name ends in `cache`, `builder`, `buildkit` or `tmp` (Kontor's
@@ -285,6 +335,7 @@ Backs it up, deletes its containers, volumes, name and folder, and keeps its fil
 | `ops-app route <name> <address> [--insecure]` / `unroute <name>` | A name for something outside Docker / remove a name |
 | `ops-app up \| down \| restart \| pull \| ps \| logs <name>` | docker compose in the app's folder |
 | `ops-app update <name>` / `rollback <name>` | New code from Git (backup first) / undo |
+| `ops-app auto [<name> on\|off]` | [Update by itself](#update-by-itself-when-you-push) when you push / which apps do |
 | `ops-app env <name>` | Its settings, secrets hidden, and what's empty |
 | `ops-app backup <name>\|--all`, `backups`, `restore <name> <file> --yes` | Backups |
 | `ops-app remove <name> --yes` | Delete an app (backup first; files on `/srv/data` kept) |

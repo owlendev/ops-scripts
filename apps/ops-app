@@ -53,6 +53,8 @@ ${B}Deploy your own app from Git${N} (a website, a SaaS, Kontor...)
                                                  behind Caddy, and check it answers. Safe to re-run.
   ops-app update <name>                          back up, pull the new code, rebuild, check it answers
   ops-app rollback <name>                        go back to the version before the last update
+  ops-app auto [<name> on|off]                   update by itself when you push (off by default);
+                                                 a version that doesn't answer is rolled back
   ops-app env <name>                             what's set in its .env, and what's still empty
 
 ${B}Upgrade${N}
@@ -96,6 +98,17 @@ caddy_running() { [[ "$(docker inspect -f '{{.State.Running}}' caddy 2>/dev/null
 vm_ips() { ip -4 -o addr show scope global 2>/dev/null | awk '{ sub(/\/.*/, "", $4); print $4 }'; }
 vm_ip() { vm_ips | head -1; }
 gen_secret() { openssl rand -base64 33 | tr -d '/+=\n' | cut -c1-32; }
+
+# One job at a time: an update, a backup and a restore of the same data mustn't overlap
+# (the nightly backup, automatic updates and you). Waits for the other one to finish.
+take_lock() {
+  mkdir -p "$APPS_DIR"
+  exec 9>>"$APPS_DIR/.lock" || return 0
+  flock -n 9 && return 0
+  info "Another ops-app job is running (a backup or an update?); waiting for it to finish"
+  flock -w "${OPS_APP_LOCK_WAIT:-3600}" 9 ||
+    fail "The other ops-app job is still running" "See what it is: ps aux | grep ops-app   Then try again"
+}
 
 # docker compose in an app's folder (so its .env, COMPOSE_FILE and profiles apply).
 compose() { (cd "$1" && shift && docker compose "$@"); }
@@ -571,17 +584,22 @@ env_kind() {
   return 0
 }
 
+# A comment line "# ops-app: secret|url|host|skip" just above a setting in .env.example
+# says what it is, for names env_kind can't guess (skip = leave it alone).
+#
 # fill_env FILE NAME [host-only]: give empty hostname/URL settings this app's name,
 # replace localhost URLs, and (unless host-only) generate empty internal secrets.
 fill_env() {
-  local f="$1" name="$2" mode="${3:-}" host tmp line k v kind filled=() made=() sq="'"
+  local f="$1" name="$2" mode="${3:-}" host tmp line k v kind said="" filled=() made=() sq="'"
   host="$(host_of "$name")"
   tmp="$(mktemp)"
   while IFS= read -r line || [[ -n "$line" ]]; do
-    if [[ "$line" =~ ^([A-Za-z_][A-Za-z0-9_]*)=(.*)$ ]]; then
+    if [[ "$line" =~ ^#[[:space:]]*ops-app:[[:space:]]*(secret|url|host|skip)[[:space:]]*$ ]]; then
+      said="${BASH_REMATCH[1]}"
+    elif [[ "$line" =~ ^([A-Za-z_][A-Za-z0-9_]*)=(.*)$ ]]; then
       k="${BASH_REMATCH[1]}"; v="${BASH_REMATCH[2]}"
       v="${v%\"}"; v="${v#\"}"; v="${v%"$sq"}"; v="${v#"$sq"}"
-      kind="$(env_kind "$k")"
+      kind="${said:-$(env_kind "$k")}"; said=""
       if [[ "$kind" == host && ( -z "$v" || "$v" =~ (localhost|127\.0\.0\.1|example\.(com|org)) ) && "$v" != "$host" ]]; then
         if [[ "$k" == *ALLOWED_HOSTS* && -n "$v" ]]; then line="$k=$v,$host"; else line="$k=$host"; fi
         filled+=("$k")
@@ -608,7 +626,7 @@ env_empty_report() { # env example
   warn "Still empty in $env (fine if the app doesn't need them; fill in the ones it does):"
   for k in $empty; do
     local c=""
-    [[ -n "$ex" ]] && c="$(awk -v k="$k" '/^#/ { buf = buf ? buf " " substr($0, 2) : substr($0, 2); next }
+    [[ -n "$ex" ]] && c="$(awk -v k="$k" '/^# *ops-app:/ { next } /^#/ { buf = buf ? buf " " substr($0, 2) : substr($0, 2); next }
       $0 ~ "^" k "=" { print buf; exit } { buf = "" }' "$ex" | sed 's/^ *//' | cut -c1-110)"
     printf '       %-26s %s\n' "$k" "${D}${c}${N}"
   done
@@ -851,11 +869,10 @@ cmd_update() {
   if [[ -n "$(app_git "$name" status --porcelain --untracked-files=no)" ]]; then
     fail "Files in $d were changed by hand, so updating could lose them" "See what changed: git -C $d status. Put such changes in the repo instead, or drop them: git -C $d checkout -- ."
   fi
-  # After a rollback the code is on an older commit: going back to the branch is
-  # itself a change that needs a rebuild.
+  # The version that runs now: what 'rollback' goes back to. After a rollback that's an
+  # older commit, off the branch, and the branch still has the version you left. So the
+  # code only moves after the backup, and this is remembered, not where the branch was.
   local was; was="$(app_git "$name" rev-parse HEAD)"
-  app_git "$name" checkout --quiet "$branch" 2>/dev/null || true
-  [[ "$(app_git "$name" rev-parse HEAD)" != "$was" ]] && { force=1; info "Leaving the rolled-back version, back to the latest $branch"; }
   local behind; behind="$(app_git "$name" rev-list --count "HEAD..origin/$branch")"
   if (( behind == 0 && ! force )); then ok "Already up to date ($(app_git "$name" log -1 --format='%h %s'))"; return 0; fi
   if (( behind > 0 )); then
@@ -874,9 +891,15 @@ cmd_update() {
   fi
 
   step "Get the new code"
-  meta_set "$name" PREV_COMMIT "$(app_git "$name" rev-parse HEAD)"
-  app_git "$name" merge --quiet --ff-only "origin/$branch" ||
-    fail "Couldn't move to the new code (the branch history was rewritten?)" "Look: git -C $d log --oneline -3 origin/$branch. To take the remote as is: git -C $d reset --hard origin/$branch, then update again"
+  if [[ "$(app_git "$name" rev-parse --abbrev-ref HEAD)" == HEAD ]]; then
+    info "Leaving the rolled-back version, back to the latest $branch"
+  fi
+  if ! app_git "$name" checkout --quiet "$branch" || ! app_git "$name" merge --quiet --ff-only "origin/$branch"; then
+    [[ "$(app_git "$name" rev-parse HEAD)" == "$was" ]] || app_git "$name" checkout --quiet --detach "$was" || true
+    fail "Couldn't move to the new code (the branch history was rewritten?)" "Look: git -C $d log --oneline -3 origin/$branch. To take the remote as is: git -C $d checkout $branch && git -C $d reset --hard origin/$branch, then: sudo ops-app update $name --rebuild"
+  fi
+  # A plain rebuild (--rebuild, no new code) keeps the earlier version to go back to.
+  if [[ "$(app_git "$name" rev-parse HEAD)" != "$was" ]]; then meta_set "$name" PREV_COMMIT "$was"; fi
   ok "Now at $(app_git "$name" log -1 --format='%h %s')"
 
   # .env is yours and is never overwritten; just say when the new code expects settings it lacks.
@@ -902,7 +925,89 @@ cmd_update() {
     fail "The new version doesn't answer" "Go back: sudo ops-app rollback $name.${file:+ If it changed the data on start, also: sudo ops-app restore $name $file --yes}"
   fi
   meta_set "$name" GOOD_COMMIT "$(app_git "$name" rev-parse HEAD)"
+  meta_set "$name" AUTO_FAILED ""
   ok "$name updated"
+}
+
+# --- Automatic updates (off until you turn them on, per app) ---------------------------
+# ops-app-auto.timer runs 'ops-app auto --run' every few minutes: for each app with AUTO=on
+# it looks for new commits and runs the normal update (backup, build, check it answers). A
+# version that fails is rolled back and remembered (AUTO_FAILED), so it isn't tried again;
+# the next push is. An app you rolled back or restored yourself stays put until you update it.
+auto_apps() {
+  local f n
+  for f in "$META"/*.env; do
+    [[ -f "$f" ]] || continue
+    n="$(basename "$f" .env)"
+    if [[ "$(meta_get "$n" AUTO)" == on && -d "$APPS_DIR/$n/.git" ]]; then echo "$n"; fi
+  done
+}
+
+# auto_one NAME: update it if there's new code. Returns 1 if that failed.
+auto_one() {
+  local name="$1" branch new was failed
+  branch="$(meta_get "$name" BRANCH)"; failed="$(meta_get "$name" AUTO_FAILED)"
+  if ! app_git "$name" fetch --quiet origin; then
+    warn "$name: couldn't reach its Git server; trying again next time"; return 0
+  fi
+  new="$(app_git "$name" rev-parse "origin/$branch")" || { bad "$name: no branch $branch on its Git server"; return 1; }
+  was="$(app_git "$name" rev-parse HEAD)"
+  if [[ "$(app_git "$name" rev-list --count "HEAD..origin/$branch")" == 0 ]]; then ok "$name: up to date"; return 0; fi
+  if [[ "$new" == "$failed" ]]; then
+    info "$name: the newest version (${new:0:7}) failed before; waiting for a newer one. Try it anyway: sudo ops-app update $name"
+    return 0
+  fi
+  if [[ -z "$failed" && "$(app_git "$name" rev-parse --abbrev-ref HEAD)" == HEAD ]]; then
+    info "$name: you put it on an older version, so it stays there. Go on with: sudo ops-app update $name"
+    return 0
+  fi
+
+  printf '\n%sUpdating %s%s\n' "$B" "$name" "$N"
+  if "$SELF" update "$name"; then return 0; fi
+  if [[ "$(app_git "$name" rev-parse HEAD)" == "$was" ]]; then
+    bad "$name: the automatic update to ${new:0:7} stopped before changing anything (see above). It still runs ${was:0:7}"
+  elif "$SELF" rollback "$name"; then
+    bad "$name: version ${new:0:7} didn't work, so it's back on ${was:0:7}. Not tried again until the next push"
+  else
+    bad "$name: version ${new:0:7} didn't work, and going back to ${was:0:7} failed too. It needs you: sudo ops-app logs $name"
+  fi
+  # After the rollback, which forgets it (a rollback by hand means "stay here").
+  meta_set "$name" AUTO_FAILED "$new"
+  return 1
+}
+
+cmd_auto() {
+  local name="${1:-}" onoff="${2:-}" n fails=0 any=0
+  need_root auto "$@"
+  if [[ "$name" == --run ]]; then
+    need_docker
+    for n in $(auto_apps); do any=1; auto_one "$n" || fails=$((fails + 1)); done
+    (( any )) || info "No app updates by itself. Turn it on: sudo ops-app auto <name> on"
+    (( fails == 0 )) || fail "$fails automatic update(s) failed (see above)" "Look at the app's code or settings, push a fix, or run: sudo ops-app update <name>"
+    return 0
+  fi
+  if [[ -z "$name" ]]; then
+    printf '%sApps that update by themselves%s\n' "$B" "$N"
+    for n in $(auto_apps); do
+      any=1; local note="" bad_commit; bad_commit="$(meta_get "$n" AUTO_FAILED)"
+      [[ -n "$bad_commit" ]] && note="  ${Y}version ${bad_commit:0:7} failed; waiting for a newer one${N}"
+      printf '  %-14s branch %s%s\n' "$n" "$(meta_get "$n" BRANCH)" "$note"
+    done
+    (( any )) || info "None. Turn it on for an app from Git: sudo ops-app auto <name> on"
+    return 0
+  fi
+  valid_name "$name"
+  [[ "$onoff" == on || "$onoff" == off ]] || fail "Usage: ops-app auto <name> on|off" "e.g. sudo ops-app auto kontor on   (list them: sudo ops-app auto)"
+  [[ -n "$(meta_get "$name" GIT_URL)" && -d "$APPS_DIR/$name/.git" ]] ||
+    fail "$name wasn't deployed from Git by ops-app, so there's no new code to watch for" "Deploy it from Git first: sudo ops-app deploy $name <git-url>"
+  meta_set "$name" AUTO "$onoff"
+  if [[ "$onoff" == off ]]; then ok "$name only updates when you say so: sudo ops-app update $name"; return 0; fi
+  ok "$name updates by itself when there's new code on $(meta_get "$name" BRANCH)"
+  info "Each time: a backup, the new code, and a check that it answers. If it doesn't, the code goes back."
+  warn "Going back only changes the code. A new version that changes the database on start may need a restore too."
+  systemctl is-active --quiet ops-app-auto.timer 2>/dev/null ||
+    hint "The timer isn't running here. Re-run the app-proxy module: sudo ${OPS_SCRIPTS_DIR:-/opt/ops-scripts}/bootstrap.sh -c <this machine's settings> --only app-proxy"
+  info "What it did: journalctl -u ops-app-auto --since today"
 }
 
 cmd_rollback() {
@@ -915,6 +1020,7 @@ cmd_rollback() {
   app_git "$name" checkout --quiet --detach "$prev" || fail "Couldn't switch the code back" "Look: git -C $d status"
   compose "$d" up -d --build --remove-orphans || fail "The previous version didn't build or start" "See the error above"
   check_app "$name" "${port:-80}" || { show_logs_hint "$d"; fail "The previous version doesn't answer either" "Restore a backup from before the update: sudo ops-app backups $name"; }
+  meta_set "$name" AUTO_FAILED ""   # automatic updates leave it here (cmd_auto)
   ok "$name is back on $(app_git "$name" log -1 --format='%h %s')"
   warn "If the newer version changed the database on start, the old one may not understand it."
   hint "If anything looks wrong, restore the backup made before the update: sudo ops-app backups $name"
@@ -1076,10 +1182,14 @@ backup_one() {
     docker run --rm -v "$v:/v:ro" -v "$tmp:/out" --entrypoint tar "$img" -C /v -cf "/out/vol-$v.tar" . || { bad "Couldn't copy volume $v"; rc=1; }
   done
   if [[ -d "$d/.git" ]]; then
-    # Only what Git doesn't have: .env, compose.proxy.yml, data folders...
+    # Only what Git doesn't have: .env, compose.proxy.yml, data folders... (tar's exit
+    # code 1 only means a file changed while it was read; 2 is a real failure)
     { git -C "$d" ls-files -z --others --exclude-standard; git -C "$d" ls-files -z --others --ignored --exclude-standard; } |
-      tr '\0' '\n' | grep -vE '(^|/)node_modules/' | sort -u | tr '\n' '\0' |
-      tar -C "$d" --null -T - -cf "$tmp/files.tar" 2>/dev/null || true
+      tr '\0' '\n' | grep -vE '(^|/)node_modules/' | sort -u | tr '\n' '\0' > "$tmp/list" || true
+    local trc=0
+    tar -C "$d" --null -T "$tmp/list" -cf "$tmp/files.tar" || trc=$?
+    rm -f "$tmp/list"
+    (( trc <= 1 )) || { bad "Couldn't copy the files in $d"; rc=1; }
   else
     tar -C "$d" --exclude=node_modules -cf "$tmp/files.tar" . || rc=1
   fi
@@ -1095,7 +1205,13 @@ backup_one() {
   } > "$tmp/backup.txt"
   if (( rc )); then rm -rf "$tmp"; return 1; fi
   LAST_BACKUP="$out/$name-$ts.tar.gz"
-  tar -C "$tmp" -czf "$LAST_BACKUP" . && chmod 600 "$LAST_BACKUP"; rm -rf "$tmp"
+  # Written under another name first, so a half-written one (disk full) never counts as a
+  # backup. This function runs where 'set -e' is off (backup_one || ...): check by hand.
+  if ! { tar -C "$tmp" -czf "$out/.partial" . && chmod 600 "$out/.partial" && mv -f "$out/.partial" "$LAST_BACKUP"; }; then
+    rm -rf "$tmp" "$out/.partial"; LAST_BACKUP=""
+    bad "Couldn't write the backup of $name into $out"; return 1
+  fi
+  rm -rf "$tmp"
   # Keep only the newest $KEEP (this one included); older ones are deleted.
   local old; old="$(ls -1t "$out/$name"-*.tar.gz 2>/dev/null | tail -n +"$((KEEP + 1))" || true)"
   [[ -n "$old" ]] && { xargs -r rm -f <<< "$old"; info "Deleted $(wc -l <<< "$old") older backup(s): the newest $KEEP are kept (APPS_BACKUP_KEEP)"; }
@@ -1175,7 +1291,7 @@ cmd_restore() {
   local commit; commit="$(sed -n 's/^commit=//p' "$tmp/backup.txt")"
   rm -rf "$tmp"
   if [[ -n "$commit" && -d "$d/.git" && "$(git -C "$d" rev-parse HEAD)" != "$commit" ]]; then
-    meta_set "$name" PREV_COMMIT "$(git -C "$d" rev-parse HEAD)"
+    meta_set "$name" PREV_COMMIT "$(git -C "$d" rev-parse HEAD)"; meta_set "$name" AUTO_FAILED ""
     app_git "$name" checkout --quiet --detach "$commit" && info "Code set back to the version of the backup ($(git -C "$d" log -1 --format='%h %s'))"
   fi
 
@@ -1201,7 +1317,11 @@ if [[ $# -eq 0 && -t 0 && -t 1 && -z "${OPS_APP_NO_UI:-}" ]]; then
   if [[ -x "$ui" ]]; then exec "$ui" --page apps; fi
   printf '%s(The Apps screen needs ops-scripts at %s; showing the commands instead.)%s\n\n' "$D" "${ui%/ops}" "$N"
 fi
+SELF="$(readlink -f "${BASH_SOURCE[0]}")"   # 'auto' runs update and rollback as commands of their own
 cmd="${1:-help}"; shift || true
+case "$cmd" in deploy|update|rollback|upgrade|backup|restore|remove)
+  if [[ "$(id -u)" -eq 0 || -n "${OPS_APP_TEST:-}" ]]; then take_lock; fi ;;
+esac
 case "$cmd" in
   new)     cmd_new "$@" ;;
   adopt)   cmd_adopt "$@" ;;
@@ -1217,6 +1337,7 @@ case "$cmd" in
   update)  cmd_update "$@" ;;
   rollback) cmd_rollback "$@" ;;
   upgrade) cmd_upgrade "$@" ;;
+  auto)    cmd_auto "$@" ;;
   env)     cmd_env "$@" ;;
   backup)  cmd_backup "$@" ;;
   backups) cmd_backups "$@" ;;

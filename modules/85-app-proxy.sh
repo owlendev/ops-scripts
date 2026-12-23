@@ -191,6 +191,38 @@ else
   warn "Nightly app backups are off (APPS_BACKUP=no)"
 fi
 
+# --- Automatic updates --------------------------------------------------------------
+# The timer runs always and does nothing until an app is turned on: ops-app auto <name> on
+[[ "$APPS_AUTO_EVERY" =~ ^[1-9][0-9]*(min|h)$ ]] || die_fix "APPS_AUTO_EVERY '$APPS_AUTO_EVERY' isn't a time span" "Use minutes or hours, e.g. 10min or 1h"
+write_if_changed /etc/systemd/system/ops-app-auto.service 0644 <<EOF || true
+# Managed by ops-scripts (modules/85-app-proxy.sh)
+[Unit]
+Description=Update the apps that update by themselves (ops-app auto --run)
+After=docker.service network-online.target
+Requires=docker.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/ops-app auto --run
+EOF
+write_if_changed /etc/systemd/system/ops-app-auto.timer 0644 <<EOF && auto_changed=1 || auto_changed=0
+# Managed by ops-scripts (modules/85-app-proxy.sh)
+[Unit]
+Description=Look for new code of apps that update by themselves
+
+[Timer]
+OnBootSec=5min
+OnUnitInactiveSec=$APPS_AUTO_EVERY
+
+[Install]
+WantedBy=timers.target
+EOF
+systemctl daemon-reload
+systemctl enable --now ops-app-auto.timer >/dev/null 2>&1
+if (( auto_changed )); then systemctl restart ops-app-auto.timer; fi
+ok "Automatic updates: off for each app until you turn them on (ops-app auto <name> on); checks every $APPS_AUTO_EVERY"
+
 ip="$(hostname -I | awk '{print $1}')"
 info "DNS: in AdGuard add the rewrite  *.$APPS_DOMAIN -> $ip  (or ADGUARD_REWRITES on the DNS box)"
 info "Next: your own app from Git:  sudo ops-app deploy <name> <git-url>   (e.g. Kontor)"

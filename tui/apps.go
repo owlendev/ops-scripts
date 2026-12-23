@@ -74,6 +74,12 @@ func gitApps() []string {
 	return out
 }
 
+// autoOn says whether an app updates by itself (ops-app auto <name> on).
+func autoOn(app string) bool {
+	data, err := os.ReadFile(filepath.Join(opsAppConf()["APPS_DIR"], ".meta", app+".env"))
+	return err == nil && strings.Contains("\n"+string(data), "\nAUTO=on\n")
+}
+
 // nextcloudApps returns the apps whose compose.yml runs a nextcloud image.
 func nextcloudApps() []string {
 	dir := opsAppConf()["APPS_DIR"]
@@ -166,6 +172,7 @@ func newAppsPage() *appsPage {
 		{"deploy", "Deploy an app from Git", "Your own website or SaaS (Kontor...): clone, .env, build, check"},
 		{"update", "Update an app", "Back up, pull the new code, rebuild, check the new version answers"},
 		{"rollback", "Roll back an app", "Go back to the version before the last update"},
+		{"auto", "Automatic updates", "Update an app by itself when you push; a version that doesn't answer goes back"},
 		{"upgrade", "Upgrade Nextcloud", "To its newest major version, one at a time, with a backup before each"},
 		{"control", "Start, stop, restart", "Or pull a newer image (apps made from an image)"},
 		{"logs", "Logs", "Follow an app's logs (ctrl+c stops)"},
@@ -246,6 +253,18 @@ func (p *appsPage) open(key string) tea.Cmd {
 		return withApp("Roll back an app", "Roll back which app?", gitApps(),
 			"Only apps deployed from Git can be rolled back, and there are none yet.",
 			func(app string) tea.Cmd { return run1("Roll back "+app, "rollback", app) })
+	case "auto":
+		return withApp("Automatic updates", "Automatic updates for which app?", gitApps(),
+			"Only apps deployed from Git can update by themselves, and there are none yet.",
+			func(app string) tea.Cmd {
+				state := "off"
+				if autoOn(app) {
+					state = "on"
+				}
+				return push(newChoice("Automatic updates for "+app+" are "+state+". When you push new code, it backs up, updates and checks the app answers.", []huh.Option[string]{
+					huh.NewOption("On: update by itself", "on"), huh.NewOption("Off: only when I say so", "off"),
+				}, func(v string) tea.Cmd { return run1("Automatic updates: "+app, "auto", app, v) }))
+			})
 	case "upgrade":
 		return withApp("Upgrade Nextcloud", "Upgrade which app?", nextcloudApps(),
 			"No Nextcloud apps. (Other apps from an image: Start, stop, restart → Pull a newer image)",
