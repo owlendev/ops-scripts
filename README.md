@@ -11,8 +11,7 @@ fresh server ──► ./ops (terminal UI) ─┐
              └─► bootstrap.sh -c      ─┴─► updated · firewalled · SSH keys only · fail2ban · auto security updates
                                            (+ optional: modern CLI tools, Neovim/LazyVim, lazygit, lazydocker, herdr,
                                               Tailscale, nginx/HTTPS, Docker, AWS CLI, Caddy for apps,
-                                              AdGuard DNS, encrypted copies elsewhere with restic,
-                                              alerts on your phone)
+                                              AdGuard DNS, encrypted copies elsewhere with restic)
 ```
 
 **The terminal UI is the default way to use it:**
@@ -69,7 +68,6 @@ Overview: **[docs/homelab/](docs/homelab/README.md)**. First time? Follow the
 | [Configuration](docs/configuration.md) | Client config files (`clients/*.env`) and every setting |
 | [Modules and tools](docs/modules.md) | What each module does; the CLI and dev tools it installs |
 | [Tailscale](docs/tailscale.md) | Private access to your servers; closing public SSH |
-| [Alerts](docs/alerts.md) | A message to your phone when a backup, an update or the daily audit fails |
 | [Security notes and audit](docs/security.md) | Read once: firewalls, Docker vs UFW, lockouts, HTTPS |
 | [Secrets and keys](docs/secrets.md) | Generating passwords, app secrets, SSH and EC2 keys |
 | **Home lab** | |

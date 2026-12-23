@@ -120,9 +120,6 @@ No nightly job yet? On the Proxmox host: `proxmox/new-machine.sh --backup-job`. 
 
 Big files on a second disk (`/srv/data`: media, photos, Nextcloud files) are in neither backup. Setting up the second disk and the backup job, step by step: [walkthrough.md, step 9](walkthrough.md#9-the-hdd-backups-and-a-data-disk).
 
-**Know when a backup fails:** turn on the `alerts` module on the apps VM, and a failed app backup or
-copy elsewhere sends a message to your phone. See [Alerts](../alerts.md).
-
 ### Copies elsewhere (restic)
 
 Everything above sits in the same house, mostly on the same drive. The `restic` module makes

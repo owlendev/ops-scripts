@@ -15,7 +15,7 @@ say() { printf '\n== %s\n' "$1"; }
 bad() { echo "FAILED: $1"; fails=$((fails + 1)); }
 
 scripts=(ops bootstrap.sh setup.sh lib/common.sh modules/*.sh checks/*.sh proxmox/*.sh
-         apps/ops-app apps/ops-restic apps/ops-alert tools/*.sh tui/*.sh tests/*.sh)
+         apps/ops-app apps/ops-restic tools/*.sh tui/*.sh tests/*.sh)
 
 if [[ "$what" == all || "$what" == scripts ]]; then
   say "bash -n (syntax)"

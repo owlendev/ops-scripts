@@ -23,7 +23,6 @@ They run in numeric order. All of them are **idempotent**, so re-running only ch
 | `app-proxy` | off | Caddy in front of all Docker apps at `https://<name>.$APPS_DOMAIN`, the shared `proxy` network, and the `ops-app` command (see [Home lab on Proxmox](homelab/README.md)). Needs `docker`; not together with `nginx` |
 | `adguard` | off | AdGuard Home DNS, set up without the wizard, with `ADGUARD_REWRITES` for local names. Best on its own small LXC. With `ADGUARD_SYNC_FROM`, a second DNS server that copies the first one's settings. With `ADGUARD_IPV6`, a fixed IPv6 address (`fd53::53`) for the router's IPv6 DNS setting, announced with radvd |
 | `restic` | off | Nightly **encrypted copy** of `RESTIC_PATHS` (default `/srv/data` and the app backups) to `RESTIC_REPOSITORY`: a USB drive or a cloud bucket, with restic. Adds `ops-restic` (backup, snapshots, restore, check, status). See [Copies elsewhere](homelab/README.md#copies-elsewhere-restic) |
-| `alerts` | off | A message to your phone (ntfy) when a nightly backup, a copy elsewhere or an automatic app update fails, or the daily audit finds a new problem. Adds `ops-alert` (test, send, status). See [Alerts](alerts.md) |
 
 ---
 

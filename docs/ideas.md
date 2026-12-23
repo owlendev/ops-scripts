@@ -15,7 +15,6 @@ For reviewing at a glance. The numbers match the sections below.
 **Smaller fixes**
 - [ ] Try the new machine, DNS and Tailscale features on the real setup
 - [ ] `PROXY_TLS=cloudflare` is untested
-- [ ] A machine that is completely down sends no alert
 - [ ] Shared proxy network: apps can reach each other
 - [ ] Kontor trusts `X-Forwarded-For` from any proxied app
 - [ ] Jellyfin without QuickSync
@@ -62,15 +61,12 @@ app again first. **Left, by hand:**
   module (only tested with a stand-in restic), the Tailscale API steps
   (`TAILSCALE_API_KEY`, and the OAuth client `TAILSCALE_OAUTH_CLIENT_*`), and the new audit checks for Caddy and AdGuard, the fixed IPv6 address with radvd (only tried in a
   Docker container), `ops-app upgrade` on a real Nextcloud, `ops-app auto`
-  and the `alerts` module, the "IP in use" check for devices that ignore ping, and the
+  and `ops-app outdated`, the "IP in use" check for devices that ignore ping, and the
   Machines menu in `setup.sh` (the fallback menu, on the Proxmox host). Each prints how to fix it when it fails; remove this line once they've run.
 - **`PROXY_TLS=cloudflare` is untested**: the xcaddy build and DNS challenge haven't
   been run. Also: this Caddy version has no `prefer_wildcard`, so each app gets its
   own certificate, and with real certificates every app name shows up in public
   Certificate Transparency logs. Fix: one `*.domain` site block that routes by host.
-- **A machine that's completely down sends no alert**: `alerts` runs on the machine it watches.
-  Something outside has to notice the silence: Uptime Kuma on another machine, or a heartbeat
-  (healthchecks.io) pinged after each good nightly backup.
 - **Shared proxy network**: every proxied app can reach every other proxied app on it.
   Fine for your own apps. For an app you trust less, give it its own network with Caddy.
 - **Kontor's trusted proxy**: with `KONTOR_TRUST_PROXY=1`, another app on the proxy

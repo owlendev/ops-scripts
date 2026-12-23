@@ -53,6 +53,7 @@ ${B}Deploy your own app from Git${N} (a website, a SaaS, Kontor...)
                                                  behind Caddy, and check it answers. Safe to re-run.
   ops-app update <name>                          back up, pull the new code, rebuild, check it answers
   ops-app rollback <name>                        go back to the version before the last update
+  ops-app outdated [<name>]                      what can be updated, and how (changes nothing)
   ops-app auto [<name> on|off]                   update by itself when you push (off by default);
                                                  a version that doesn't answer is rolled back
   ops-app env <name>                             what's set in its .env, and what's still empty
@@ -929,6 +930,65 @@ cmd_update() {
   ok "$name updated"
 }
 
+# --- What can be updated ----------------------------------------------------------------
+# remote_digest IMAGE: what its tag points to on the registry now. Downloads no image.
+remote_digest() { timeout 30 docker buildx imagetools inspect "$1" --format '{{.Manifest.Digest}}' 2>/dev/null; }
+
+cmd_outdated() {
+  local only="${1:-}" n d branch behind json img now new_digest new=0 unknown=0 found tag next
+  need_root outdated "$@"; need_docker
+  command -v jq >/dev/null || fail "jq is needed for this" "sudo apt install jq"
+  if [[ -n "$only" ]]; then
+    valid_name "$only"
+    grep -qx "$only" <<< "$(app_dirs)" || fail "No app called $only" "See them: ops-app list"
+  fi
+  for n in ${only:-$(app_dirs)}; do
+    d="$APPS_DIR/$n"; found=0
+    printf '%s%s%s\n' "$B" "$n" "$N"
+    branch="$(meta_get "$n" BRANCH)"
+    if [[ -d "$d/.git" && -n "$branch" ]]; then
+      if app_git "$n" fetch --quiet origin 2>/dev/null && behind="$(app_git "$n" rev-list --count "HEAD..origin/$branch" 2>/dev/null)"; then
+        if (( behind > 0 )); then
+          found=1; printf '  %s%s new commit(s)%s, newest: %s\n' "$Y" "$behind" "$N" "$(app_git "$n" log -1 --format='%h %s' "origin/$branch")"
+          info "Update: sudo ops-app update $n"
+        fi
+      else
+        unknown=1; found=1; warn "$n: couldn't ask its Git server"
+      fi
+    fi
+    # Images it downloads (not the ones it builds itself: those come with the code).
+    if ! json="$(compose "$d" config --format json 2>/dev/null)"; then
+      unknown=1; warn "$n: docker compose can't read its folder"; continue
+    fi
+    local stale=0
+    while IFS= read -r img; do
+      [[ -n "$img" && "$img" != *@sha256:* ]] || continue   # pinned to exactly one image
+      if ! now="$(docker image inspect "$img" -f '{{range .RepoDigests}}{{println .}}{{end}}' 2>/dev/null)"; then
+        info "$img: not downloaded yet (ops-app up $n)"; found=1; continue
+      fi
+      if ! new_digest="$(remote_digest "$img")" || [[ "$new_digest" != sha256:* ]]; then
+        unknown=1; found=1; warn "$n: couldn't ask the registry about $img"; continue
+      fi
+      if ! grep -qF "@$new_digest" <<< "$now"; then
+        stale=1; found=1; printf '  %snewer image%s of %s\n' "$Y" "$N" "$img"
+      fi
+    done < <(jq -r '[.services[] | select(.build == null) | .image // empty] | unique[]' <<< "$json")
+    (( stale )) && info "Update: sudo ops-app backup $n && sudo ops-app pull $n"
+    tag=""; [[ -f "$d/compose.yml" ]] && tag="$(nc_tag "$d")"
+    if [[ "$tag" =~ ^([0-9]+)(\.[0-9.]+)?(-.+)?$ ]]; then
+      next=$((BASH_REMATCH[1] + 1))
+      if [[ "$(remote_digest "nextcloud:$next${BASH_REMATCH[3]}")" == sha256:* ]]; then
+        found=1; printf '  %sNextcloud %s is out%s (this is %s)\n' "$Y" "$next" "$N" "${BASH_REMATCH[1]}"
+        info "Update: sudo ops-app upgrade $n --yes"
+      fi
+    fi
+    if (( found )); then new=1; else ok "Up to date"; fi
+  done
+  echo
+  if (( unknown )); then warn "Some couldn't be checked (see above): is this machine online?"
+  elif (( ! new )); then ok "Nothing to update"; fi
+}
+
 # --- Automatic updates (off until you turn them on, per app) ---------------------------
 # ops-app-auto.timer runs 'ops-app auto --run' every few minutes: for each app with AUTO=on
 # it looks for new commits and runs the normal update (backup, build, check it answers). A
@@ -982,7 +1042,10 @@ cmd_auto() {
   if [[ "$name" == --run ]]; then
     need_docker
     for n in $(auto_apps); do any=1; auto_one "$n" || fails=$((fails + 1)); done
-    (( any )) || info "No app updates by itself. Turn it on: sudo ops-app auto <name> on"
+    if (( ! any )); then
+      systemctl disable --now ops-app-auto.timer >/dev/null 2>&1 || true   # the last one was removed
+      info "No app updates by itself. Turn it on: sudo ops-app auto <name> on"
+    fi
     (( fails == 0 )) || fail "$fails automatic update(s) failed (see above)" "Look at the app's code or settings, push a fix, or run: sudo ops-app update <name>"
     return 0
   fi
@@ -1001,12 +1064,15 @@ cmd_auto() {
   [[ -n "$(meta_get "$name" GIT_URL)" && -d "$APPS_DIR/$name/.git" ]] ||
     fail "$name wasn't deployed from Git by ops-app, so there's no new code to watch for" "Deploy it from Git first: sudo ops-app deploy $name <git-url>"
   meta_set "$name" AUTO "$onoff"
-  if [[ "$onoff" == off ]]; then ok "$name only updates when you say so: sudo ops-app update $name"; return 0; fi
+  if [[ "$onoff" == off ]]; then
+    [[ -n "$(auto_apps)" ]] || systemctl disable --now ops-app-auto.timer >/dev/null 2>&1 || true
+    ok "$name only updates when you say so: sudo ops-app update $name"; return 0
+  fi
   ok "$name updates by itself when there's new code on $(meta_get "$name" BRANCH)"
   info "Each time: a backup, the new code, and a check that it answers. If it doesn't, the code goes back."
   warn "Going back only changes the code. A new version that changes the database on start may need a restore too."
-  systemctl is-active --quiet ops-app-auto.timer 2>/dev/null ||
-    hint "The timer isn't running here. Re-run the app-proxy module: sudo ${OPS_SCRIPTS_DIR:-/opt/ops-scripts}/bootstrap.sh -c <this machine's settings> --only app-proxy"
+  systemctl enable --now ops-app-auto.timer >/dev/null 2>&1 ||
+    hint "The timer that does this isn't installed here. Re-run the app-proxy module: sudo ${OPS_SCRIPTS_DIR:-/opt/ops-scripts}/bootstrap.sh -c <this machine's settings> --only app-proxy"
   info "What it did: journalctl -u ops-app-auto --since today"
 }
 
@@ -1337,6 +1403,7 @@ case "$cmd" in
   update)  cmd_update "$@" ;;
   rollback) cmd_rollback "$@" ;;
   upgrade) cmd_upgrade "$@" ;;
+  outdated) cmd_outdated "$@" ;;
   auto)    cmd_auto "$@" ;;
   env)     cmd_env "$@" ;;
   backup)  cmd_backup "$@" ;;

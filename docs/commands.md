@@ -21,7 +21,6 @@ lives in the scripts. The UI only shows them and runs them.
 | [`proxmox/new-machine.sh`](#proxmoxnew-machinesh-create-lxcs-and-vms) | Creates LXCs and VMs from recipes and sets them up | New machine, Machines | the Proxmox host |
 | [`ops-app`](#ops-app-your-apps-behind-caddy) | Deploys, updates and backs up Docker apps behind Caddy. Alone, it opens the Apps screen | Apps (offers to install it where missing) | a machine with the `app-proxy` module |
 | [`ops-restic`](#ops-restic-encrypted-copies-elsewhere) | Encrypted copies of folders to a USB drive or the cloud: copy, list, restore, a restore drill | Audit & fix (copy now, restore drill) | a machine with the `restic` module |
-| [`ops-alert`](#ops-alert-messages-to-your-phone) | A message to your phone when a nightly job or the daily audit fails | Audit & fix (test message) | a machine with the `alerts` module |
 | [`setup.sh`](#setupsh-the-fallback-menu) | A simpler whiptail menu | opens by itself when the UI can't run | any server |
 | [`tools/*.sh`](#tools-run-from-your-laptop) | Copy the repo to a server, launch or destroy EC2 | — | **your laptop** |
 
@@ -131,6 +130,7 @@ sudo ops-app list                                    # every app, where it goes,
 sudo ops-app new nextcloud --template nextcloud      # from a ready-made template
 sudo ops-app deploy kontor https://github.com/me/kontor.git   # your own app from Git
 sudo ops-app update kontor                           # back up, pull, rebuild, check
+sudo ops-app outdated                                # what can be updated, and how (changes nothing)
 sudo ops-app auto kontor on                          # update by itself when you push (off by default)
 sudo ops-app upgrade nextcloud --yes                 # Nextcloud to its newest major, one at a time
 sudo ops-app backup --all                            # (also runs nightly)
@@ -169,19 +169,6 @@ sudo ops-restic restic <args>                            # any restic command, s
 ```
 
 More: [Copies elsewhere](homelab/README.md#copies-elsewhere-restic).
-
-## `ops-alert`: messages to your phone
-
-Installed by the `alerts` module. Failed nightly jobs and the daily audit use it by themselves.
-
-```bash
-sudo ops-alert test                      # a test message
-sudo ops-alert send "Title" "Text"       # your own, e.g. from a script
-sudo ops-alert audit                     # run the audit, send what newly fails (runs daily)
-sudo ops-alert status                    # how the last message went, and the next audit
-```
-
-More: [Alerts](alerts.md).
 
 ## `setup.sh`: the fallback menu
 

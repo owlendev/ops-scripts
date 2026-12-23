@@ -30,15 +30,13 @@ ops-scripts/
 │   ├── 80-nginx.sh         # optional (+ certbot / HTTPS)
 │   ├── 85-app-proxy.sh     # optional: Caddy for all Docker apps + ops-app
 │   ├── 87-adguard.sh       # optional: AdGuard Home DNS
-│   ├── 89-restic.sh        # optional: nightly encrypted copies elsewhere + ops-restic
-│   └── 90-alerts.sh        # optional: a message to your phone when a nightly job or the audit fails
+│   └── 89-restic.sh        # optional: nightly encrypted copies elsewhere + ops-restic
 ├── machines/               # Proxmox recipes: dns (AdGuard LXC), apps (Docker VM), lxc, vm
 ├── proxmox/
 │   └── new-machine.sh      # creates an LXC/VM from a recipe and sets it up; updates and removes them
 ├── apps/
 │   ├── ops-app             # the ops-app command (installed to /usr/local/bin)
 │   ├── ops-restic          # the ops-restic command (installed by the restic module)
-│   ├── ops-alert           # the ops-alert command (installed by the alerts module)
 │   ├── proxy/              # Caddy's compose file
 │   └── templates/          # ops-app new --template: basic, nextcloud
 ├── checks/
@@ -52,7 +50,6 @@ ops-scripts/
 ├── tests/
 │   ├── new-machine.sh      # proxmox/new-machine.sh against stand-ins for pct/qm/pvesh
 │   ├── ops-restic.sh       # apps/ops-restic against a stand-in restic
-│   ├── ops-alert.sh        # apps/ops-alert against stand-ins for curl and the audit
 │   ├── ops-app-git.sh      # ops-app update/rollback/auto on a real Git repo, stand-in docker
 │   └── ops-app-upgrade.sh  # ops-app upgrade (Nextcloud) against a stand-in docker
 └── examples/               # Starting points for client configs
@@ -102,7 +99,7 @@ tools/check.sh            # everything (or: scripts / go)
   retention and USB-drive safety; `ops-app-upgrade.sh` runs `ops-app upgrade` with a stand-in
   `docker` and checks Nextcloud goes one major version at a time, with a backup before each;
   `ops-app-git.sh` updates, breaks and rolls back an app from a real Git repository, by hand and
-  automatically; `ops-alert.sh` checks what is sent, and what must not be. Add a check there when you change those scripts.
+  automatically. Add a check there when you change those scripts.
 - **gofmt** and **go vet** for the UI.
 
 ## The docs website

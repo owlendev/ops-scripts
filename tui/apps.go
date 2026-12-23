@@ -170,6 +170,7 @@ func newAppsPage() *appsPage {
 		{"list", "Your apps", "Every app, its address and whether it runs"},
 		{"add", "Add an app", "Ready-made (Nextcloud, Jellyfin, Immich...) or any Docker image"},
 		{"deploy", "Deploy an app from Git", "Your own website or SaaS (Kontor...): clone, .env, build, check"},
+		{"outdated", "What can be updated", "New code or newer images, for every app. Only looks, changes nothing"},
 		{"update", "Update an app", "Back up, pull the new code, rebuild, check the new version answers"},
 		{"rollback", "Roll back an app", "Go back to the version before the last update"},
 		{"auto", "Automatic updates", "Update an app by itself when you push; a version that doesn't answer goes back"},
@@ -245,6 +246,8 @@ func (p *appsPage) open(key string) tea.Cmd {
 		return push(newAddApp())
 	case "deploy":
 		return push(newDeployForm())
+	case "outdated":
+		return run1("What can be updated", "outdated")
 	case "update":
 		return withApp("Update an app", "Update which app?", gitApps(),
 			"No apps deployed from Git yet. Use Deploy an app from Git first.\n(Apps from an image: Start, stop, restart → Pull a newer image)",

@@ -71,7 +71,6 @@ Options → Firewall: Yes**). Proxmox then still allows its web UI (8006) and SS
 - AdGuard Home (where it runs): the service is up, it answers DNS on port 53, the local names ops-scripts set (`ADGUARD_REWRITES`) answer with the right address, the fixed IPv6 address (`ADGUARD_IPV6`) is up, announced and answering, the DNS server your router announces over IPv6 knows the local names too, and on a second DNS server, that copying from the first one runs
 - encrypted copies elsewhere (where the `restic` module runs): the last copy worked and is under 36 hours old, the nightly timer is on, and a restore drill (`ops-restic test-restore`) worked in the last 6 months
 - app backups (where the app proxy runs): the nightly run worked, every app has a backup under 36 hours old, and no automatic update is stuck on a broken version
-- alerts (where the `alerts` module runs): the last message to your phone could be sent
 - whether Tailscale is connected
 - the CLI and dev tools the modules installed are still there and run
 - whether IMDSv2 is enforced (on EC2)
@@ -84,4 +83,4 @@ It runs automatically at the end of `bootstrap.sh`. Run it any time:
 sudo /opt/ops-scripts/checks/audit.sh
 ```
 
-It exits with code `1` if anything FAILs, so you can use it in scripts and CI. To have it run daily and message you about new problems, turn on [alerts](alerts.md).
+It exits with code `1` if anything FAILs, so you can use it in scripts and CI.

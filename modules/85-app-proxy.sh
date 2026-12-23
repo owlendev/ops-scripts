@@ -192,7 +192,7 @@ else
 fi
 
 # --- Automatic updates --------------------------------------------------------------
-# The timer runs always and does nothing until an app is turned on: ops-app auto <name> on
+# Off: the timer only runs while an app is turned on (ops-app auto <name> on starts it).
 [[ "$APPS_AUTO_EVERY" =~ ^[1-9][0-9]*(min|h)$ ]] || die_fix "APPS_AUTO_EVERY '$APPS_AUTO_EVERY' isn't a time span" "Use minutes or hours, e.g. 10min or 1h"
 write_if_changed /etc/systemd/system/ops-app-auto.service 0644 <<EOF || true
 # Managed by ops-scripts (modules/85-app-proxy.sh)
@@ -219,9 +219,13 @@ OnUnitInactiveSec=$APPS_AUTO_EVERY
 WantedBy=timers.target
 EOF
 systemctl daemon-reload
-systemctl enable --now ops-app-auto.timer >/dev/null 2>&1
-if (( auto_changed )); then systemctl restart ops-app-auto.timer; fi
-ok "Automatic updates: off for each app until you turn them on (ops-app auto <name> on); checks every $APPS_AUTO_EVERY"
+if grep -qsx 'AUTO=on' "$APPS_DIR"/.meta/*.env; then
+  systemctl enable --now ops-app-auto.timer >/dev/null 2>&1
+  if (( auto_changed )); then systemctl restart ops-app-auto.timer; fi
+  ok "Automatic updates are on for some apps (see: ops-app auto); checks every $APPS_AUTO_EVERY"
+else
+  systemctl disable --now ops-app-auto.timer >/dev/null 2>&1 || true
+fi
 
 ip="$(hostname -I | awk '{print $1}')"
 info "DNS: in AdGuard add the rewrite  *.$APPS_DOMAIN -> $ip  (or ADGUARD_REWRITES on the DNS box)"

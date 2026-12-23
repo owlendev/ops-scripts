@@ -12,5 +12,4 @@
 | The browser warns about an app's certificate | The root isn't installed on that device (or Firefox, which keeps its own list): install it from `http://ca.<domain>` |
 | Local names (`*.home.internal`) fail now and then (`DNS_PROBE_...`) | Usually the router announcing its own DNS over IPv6. Run the audit on the AdGuard machine: the **AdGuard** section says which server the router announces and what to set instead: AdGuard's fixed IPv6 address `fd53::53` (`ADGUARD_IPV6`) |
 | "Another ops-app job is running; waiting" | Normal: a backup, update or restore is busy, and they run one at a time. See it with `ps aux \| grep ops-app` |
-| No alerts arrive | `sudo ops-alert test`, then `sudo ops-alert status`. Sent, but nothing on the phone: the app is subscribed to another topic. See [Alerts](alerts.md) |
 | Full log | `/var/log/ops-bootstrap.log` |

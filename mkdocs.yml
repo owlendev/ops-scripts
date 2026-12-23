@@ -55,7 +55,6 @@ nav:
       - Configuration: configuration.md
       - Modules and tools: modules.md
       - Tailscale: tailscale.md
-      - Alerts: alerts.md
       - Security notes and audit: security.md
       - Secrets and keys: secrets.md
   - Home lab:

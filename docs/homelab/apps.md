@@ -94,9 +94,20 @@ sudo ops-app rollback kontor    # back to the version before the last update
 sudo ops-app env kontor         # its settings (secrets hidden), and what's still empty
 ```
 
+### What can be updated?
+
+```bash
+sudo ops-app outdated            # every app (or: outdated kontor)
+```
+
+Looks, and changes nothing: for apps from Git, how many new commits there are; for apps from an
+image, whether the tag they use has a newer image; for Nextcloud, whether the next major version is
+out. Next to each it prints the command that updates it. In the UI: **Apps → What can be updated**.
+
 ### Update by itself when you push
 
-Off by default, per app, because an update can change data. To turn it on:
+You don't need this: `outdated` and `update` do it by hand. It's off by default, per app, because
+an update can change data, and nothing runs in the background until you turn it on for an app:
 
 ```bash
 sudo ops-app auto kontor on      # off: sudo ops-app auto kontor off
@@ -108,7 +119,7 @@ are some, it runs the normal `update`: backup, build, check it answers. The app 
 moment during the backup, whatever the time of day.
 
 - **A version that doesn't build or answer** is rolled back, and not tried again. Your next push is.
-  With [alerts](../alerts.md) on, you get a message.
+  `sudo ops-app auto` and the audit say so.
 - **Only the code goes back.** If the broken version changed the database when it started, restore the
   backup made just before it: `sudo ops-app backups kontor`.
 - **An app you rolled back or restored yourself stays there** until you run `ops-app update` on it.
@@ -178,7 +189,7 @@ newest 4 per app are kept (`APPS_BACKUP_KEEP`); each new backup deletes the olde
 hold secrets, so they're root-only.
 
 **Audit & fix** fails when the last nightly run failed, or an app has no backup from the last
-36 hours. To hear about it without looking, turn on [alerts](../alerts.md). Backups, updates and
+36 hours. Backups, updates and
 restores run one at a time: a second one waits for the first.
 
 Volumes that are only a **cache** are left out, so backups stay small and the app's pause
@@ -282,6 +293,8 @@ this file at the end; it never changes this one.
 ### 6. Update an app that runs an image
 
 ```bash
+sudo ops-app outdated            # is there a newer image?
+sudo ops-app backup jellyfin     # a way back
 sudo ops-app pull jellyfin       # newest image of the tag in compose.yml, then restart
 ```
 Images pinned to a version (`nextcloud:32-apache`) only move when you change the tag.
@@ -335,6 +348,7 @@ Backs it up, deletes its containers, volumes, name and folder, and keeps its fil
 | `ops-app route <name> <address> [--insecure]` / `unroute <name>` | A name for something outside Docker / remove a name |
 | `ops-app up \| down \| restart \| pull \| ps \| logs <name>` | docker compose in the app's folder |
 | `ops-app update <name>` / `rollback <name>` | New code from Git (backup first) / undo |
+| `ops-app outdated [<name>]` | [What can be updated](#what-can-be-updated), and with which command (changes nothing) |
 | `ops-app auto [<name> on\|off]` | [Update by itself](#update-by-itself-when-you-push) when you push / which apps do |
 | `ops-app env <name>` | Its settings, secrets hidden, and what's empty |
 | `ops-app backup <name>\|--all`, `backups`, `restore <name> <file> --yes` | Backups |

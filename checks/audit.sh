@@ -441,19 +441,6 @@ if [[ -r /etc/ops-restic/env ]]; then
   fi
 fi
 
-# --- Alerts ------------------------------------------------------------------
-if [[ -r /etc/ops-alert/env ]]; then
-  heading "Alerts"
-  last=/var/lib/ops-scripts/alerts/last
-  if [[ ! -r "$last" ]]; then
-    check warn alerts.last "No message sent yet, so it's not known to work" alerts-test "Send a test message to your phone"
-  elif [[ "$(sed -n 's/^status=//p' "$last")" != ok ]]; then
-    check fail alerts.last "The last message couldn't be sent: $(sed -n 's/^message=//p' "$last")" alerts-test "Send a test message (it prints why if it fails)"
-  else
-    check pass alerts.last "The last message was sent"
-  fi
-fi
-
 # --- Tailscale --------------------------------------------------------------
 if command -v tailscale >/dev/null; then
   heading "Tailscale"
