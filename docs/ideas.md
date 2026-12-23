@@ -15,11 +15,9 @@ For reviewing at a glance. The numbers match the sections below.
 **Smaller fixes**
 - [ ] Try the new machine, DNS and Tailscale features on the real setup
 - [ ] `PROXY_TLS=cloudflare` is untested
-- [ ] Deploys need the TUI or a shell (no webhook)
-- [ ] `ops-app deploy` guesses `.env` values from names
+- [ ] A machine that is completely down sends no alert
 - [ ] Shared proxy network: apps can reach each other
 - [ ] Kontor trusts `X-Forwarded-For` from any proxied app
-- [ ] The "IP in use" check relies on ping
 - [ ] Jellyfin without QuickSync
 - [ ] Immich's database image is pinned by hand
 - [ ] App backups stop apps with a database (a live dump would avoid it)
@@ -63,18 +61,16 @@ app again first. **Left, by hand:**
   Tailscale in an LXC, the Proxmox firewall for containers, `--backup-job`, the `restic`
   module (only tested with a stand-in restic), the Tailscale API steps
   (`TAILSCALE_API_KEY`, and the OAuth client `TAILSCALE_OAUTH_CLIENT_*`), and the new audit checks for Caddy and AdGuard, the fixed IPv6 address with radvd (only tried in a
-  Docker container), `ops-app upgrade` on a real Nextcloud, and the
+  Docker container), `ops-app upgrade` on a real Nextcloud, `ops-app auto`
+  and the `alerts` module, the "IP in use" check for devices that ignore ping, and the
   Machines menu in `setup.sh` (the fallback menu, on the Proxmox host). Each prints how to fix it when it fails; remove this line once they've run.
 - **`PROXY_TLS=cloudflare` is untested**: the xcaddy build and DNS challenge haven't
   been run. Also: this Caddy version has no `prefer_wildcard`, so each app gets its
   own certificate, and with real certificates every app name shows up in public
   Certificate Transparency logs. Fix: one `*.domain` site block that routes by host.
-- **Deploys need the TUI or a shell**: there's no webhook, so a `git push` doesn't
-  deploy. An `ops-app update` timer, or a webhook receiver behind Caddy, could do that.
-  Keep it off by default: an update can change data, so it should be deliberate.
-- **`ops-app deploy` guesses from names**: which `.env` names get the app's address
-  and which get random secrets is decided by their names (see `env_kind`). Unusual names
-  aren't filled. `ops-app env` lists them, and you fill them in by hand.
+- **A machine that's completely down sends no alert**: `alerts` runs on the machine it watches.
+  Something outside has to notice the silence: Uptime Kuma on another machine, or a heartbeat
+  (healthchecks.io) pinged after each good nightly backup.
 - **Shared proxy network**: every proxied app can reach every other proxied app on it.
   Fine for your own apps. For an app you trust less, give it its own network with Caddy.
 - **Kontor's trusted proxy**: with `KONTOR_TRUST_PROXY=1`, another app on the proxy
@@ -83,8 +79,6 @@ app again first. **Left, by hand:**
 - **App backups stop apps with a database**: `ops-app backup` stops each app for a few seconds.
   Apps with a database container could instead dump it (`pg_dump`/`mysqldump`) live, with a
   per-app hook. Low priority: the pause is at 03:30.
-- **The "IP in use" check** pings the address. Devices that ignore ping pass it.
-  Suggest a DHCP reservation, or an address outside the router's DHCP range (the UI says so).
 - **Jellyfin without QuickSync**: the N100's iGPU isn't passed to the apps VM, so video
   conversion is CPU-only (slow for 4K). PCI passthrough of the iGPU (or Jellyfin in an LXC
   with `/dev/dri`) would fix it; the template has the `devices:` lines commented out.

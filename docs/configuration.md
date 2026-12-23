@@ -78,6 +78,7 @@ All variables are in `config/default.env`. The main ones:
 | `PROXY_SUBNET` | `172.30.0.0/24` | Subnet of the `proxy` network; change if it clashes with your LAN |
 | `APPS_BACKUP` / `APPS_BACKUP_TIME` | `yes` / `03:30` | Nightly backup of every app (data volumes + `.env`) and Caddy's CA |
 | `APPS_BACKUP_KEEP` / `APPS_BACKUP_DIR` | `4` / `/srv/backups` | How many to keep per app (older ones are deleted), and where |
+| `APPS_AUTO_EVERY` | `10min` | How often to look for new code, for apps that [update by themselves](homelab/apps.md#update-by-itself-when-you-push) (none until you turn it on) |
 | `ADGUARD_REWRITES` | empty | Local names, e.g. `"*.home.internal=192.168.1.50"` |
 | `ADGUARD_USER` / `ADGUARD_PASSWORD` | `admin` / generated | Web UI login. The password is a **secret**; generated ones go to `/root/adguard-admin.txt` (root-only). It stays there on purpose: re-runs log in to AdGuard's API with it to change local names (AdGuard has no API tokens), and a second DNS server reads it |
 | `ADGUARD_UPSTREAMS` | empty | Upstream DNS servers (default: AdGuard's Quad9 over HTTPS) |
@@ -89,3 +90,6 @@ All variables are in `config/default.env`. The main ones:
 | `RESTIC_PATHS` / `RESTIC_EXCLUDE` | `/srv/data /srv/backups` / empty | What to copy, and what to leave out |
 | `RESTIC_TIME` / `RESTIC_KEEP` | `04:30` / `--keep-daily 7 --keep-weekly 4 --keep-monthly 6` | When (after the app backups), and which old copies stay |
 | `RESTIC_ENV` | empty | Cloud login, e.g. `"B2_ACCOUNT_ID=… B2_ACCOUNT_KEY=…"`. Kept after the first run. A **secret** |
+| `ALERTS_URL` | empty | Where the `alerts` module sends messages: an ntfy topic, e.g. `https://ntfy.sh/<long random name>`. On ntfy.sh, whoever knows the name can read it. See [Alerts](alerts.md) |
+| `ALERTS_TOKEN` | empty | An ntfy access token (`tk_…`), for a topic that needs a login. Kept after the first run. A **secret** |
+| `ALERTS_AUDIT_TIME` | `08:00` | When the daily audit runs; it sends only what newly fails. `off` = only failed nightly jobs |

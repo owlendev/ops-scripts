@@ -263,6 +263,37 @@ if [[ -f /etc/ops-app.env ]] && command -v docker >/dev/null; then
   fi
 fi
 
+# --- App backups (ops-app backup --all, nightly) -----------------------------------------
+if [[ -f /etc/ops-app.env && -x /usr/local/bin/ops-app ]]; then
+  heading "App backups"
+  apps_dir="$(sed -n 's/^APPS_DIR=//p' /etc/ops-app.env)"; apps_dir="${apps_dir:-$APPS_DIR}"
+  backup_dir="$(sed -n 's/^APPS_BACKUP_DIR=//p' /etc/ops-app.env)"; backup_dir="${backup_dir:-$APPS_BACKUP_DIR}"
+  if ! systemctl is-enabled --quiet ops-app-backup.timer 2>/dev/null; then
+    check warn backups.timer "Nightly app backups are off" "" "Set APPS_BACKUP=yes in this machine's settings and re-run the app-proxy module"
+  else
+    if [[ "$(systemctl show -p Result --value ops-app-backup.service 2>/dev/null)" == success ]]; then
+      check pass backups.last "The last nightly backup run went fine"
+    else
+      check fail backups.last "The last nightly backup run failed" apps-backup \
+        "Back up every app now (each stops for a moment). Why it failed: journalctl -u ops-app-backup -n 50" caution
+    fi
+    # Each app on its own: one can fail, or be left out, while the others are fine.
+    stale=$(app_backups_stale "$apps_dir" "$backup_dir")
+    if [[ -z "$stale" ]]; then
+      check pass backups.age "Every app has a backup from the last 36 hours"
+    else
+      check fail backups.age "No backup from the last 36 hours: $stale" apps-backup \
+        "Back up every app now (each stops for a moment)" caution
+    fi
+  fi
+  # Automatic updates that failed: the app still runs, on its older version.
+  failed_auto="$(grep -lE '^AUTO_FAILED=.' "$apps_dir"/.meta/*.env 2>/dev/null | xargs -r grep -lx 'AUTO=on' | sed 's|.*/||; s|\.env$||' | tr '\n' ' ' || true)"
+  if [[ -n "$failed_auto" ]]; then
+    check warn apps.auto "The newest version of these didn't work, so they stay on an older one: ${failed_auto% }" "" \
+      "Push a fix (it's tried by itself), or see why: sudo ops-app update <name>"
+  fi
+fi
+
 # --- AdGuard Home -------------------------------------------------------------
 if [[ -x /opt/AdGuardHome/AdGuardHome ]]; then
   heading "AdGuard"
@@ -407,6 +438,19 @@ if [[ -r /etc/ops-restic/env ]]; then
         check pass restic.restore "Restore drill ${days} day(s) ago: $msg"
       fi
     fi
+  fi
+fi
+
+# --- Alerts ------------------------------------------------------------------
+if [[ -r /etc/ops-alert/env ]]; then
+  heading "Alerts"
+  last=/var/lib/ops-scripts/alerts/last
+  if [[ ! -r "$last" ]]; then
+    check warn alerts.last "No message sent yet, so it's not known to work" alerts-test "Send a test message to your phone"
+  elif [[ "$(sed -n 's/^status=//p' "$last")" != ok ]]; then
+    check fail alerts.last "The last message couldn't be sent: $(sed -n 's/^message=//p' "$last")" alerts-test "Send a test message (it prints why if it fails)"
+  else
+    check pass alerts.last "The last message was sent"
   fi
 fi
 

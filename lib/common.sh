@@ -152,6 +152,23 @@ proxy_export_ca() { # proxy_dir domain [wait]
     write_if_changed "$1/public/index.html" 0644 || true
 }
 
+# app_backups_stale APPS_DIR BACKUP_DIR: the apps with no backup from the last 36 hours,
+# space separated. An app made less than 36 hours ago may not have one yet.
+app_backups_stale() {
+  local d n f out=""
+  for d in "$1"/*/; do
+    d="${d%/}"; n="${d##*/}"
+    [[ "$n" == [_.]* ]] && continue
+    for f in compose.yml compose.yaml docker-compose.yml docker-compose.yaml; do
+      [[ -f "$d/$f" ]] || continue
+      if [[ -z "$(find "$2/$n" -name '*.tar.gz' -mmin -2160 2>/dev/null | head -1)" ]] &&
+         { [[ -d "$2/$n" ]] || [[ -n "$(find "$d/$f" -mmin +2160)" ]]; }; then out+="$n "; fi
+      break
+    done
+  done
+  printf '%s' "${out% }"
+}
+
 # --- AdGuard's fixed IPv6 address (ADGUARD_IPV6) ---------------------------------------
 # adguard_ipv6: the address to use, or nothing (off). Needs load_config first.
 # adguard_ipv6_prefix ADDR: its /64, e.g. fd53::/64. Both fail on an address that

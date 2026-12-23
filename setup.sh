@@ -135,10 +135,18 @@ APPS_BACKUP_KEEP|Backups kept|How many backups to keep per app, e.g. 7.|app-prox
 ADGUARD_REWRITES|Local names|Space separated name=ip, e.g. *.home.internal=192.168.1.50 (the apps VM).|adguard
 ADGUARD_PASSWORD|AdGuard password|Empty = generated and saved to /root/adguard-admin.txt. Never written to saved config files.|adguard
 ADGUARD_IPV6|Fixed IPv6 address|auto = fd53::53 (a second, copying one: fd53::54); or a private address; off = none. Put it in the router as the IPv6 DNS server.|adguard
+RESTIC_REPOSITORY|Copy to|Where the encrypted copies go: /mnt/usb/restic (a mounted drive), b2:bucket:path, s3:..., sftp:user@host:/path.|restic
+RESTIC_PATHS|Folders to copy|Space separated, e.g. /srv/data /srv/backups.|restic
+RESTIC_TIME|Copy time|HH:MM, after the app backups, e.g. 04:30.|restic
+RESTIC_PASSWORD|Copies password|Encrypts the copies. Empty = generated in /etc/ops-restic/password (save it elsewhere!). Never written to saved config files.|restic
+RESTIC_ENV|Cloud login|e.g. B2_ACCOUNT_ID=... B2_ACCOUNT_KEY=... Empty for a USB drive; kept after the first run. Never written to saved config files.|restic
+ALERTS_URL|Send alerts to|An ntfy topic, e.g. https://ntfy.sh/home-x7Kq2mVb9T. On ntfy.sh whoever knows the name can read it: make it long and random.|alerts
+ALERTS_TOKEN|ntfy token|tk_..., only for a topic that needs a login. Kept after the first run. Never written to saved config files.|alerts
+ALERTS_AUDIT_TIME|Daily audit at|HH:MM, e.g. 08:00: sends only what newly fails. off = only failed nightly jobs.|alerts
 REBOOT_IF_REQUIRED|Reboot at end|yes = reboot after setup if updates need it.|"
 
 # Settings that are secrets: masked on screen and never written to saved files.
-SECRET_SETTINGS=" TAILSCALE_AUTHKEY PROXY_CF_API_TOKEN ADGUARD_PASSWORD "
+SECRET_SETTINGS=" TAILSCALE_AUTHKEY PROXY_CF_API_TOKEN ADGUARD_PASSWORD RESTIC_PASSWORD RESTIC_ENV ALERTS_TOKEN "
 is_secret() { [[ "$SECRET_SETTINGS" == *" $1 "* ]]; }
 show_value() { # key
   if is_secret "$1"; then [[ -n "${!1}" ]] && echo "(set)" || echo "(empty)"

@@ -35,6 +35,8 @@ Fixes:
   install-dns-tools     Install dig and rdisc6, used to test DNS answers
   restic-backup         Make an encrypted copy now (ops-restic backup)
   restic-test-restore   Restore drill: bring a folder back from the newest copy, verify, time it
+  apps-backup           Back up every app now (ops-app backup --all)
+  alerts-test           Send a test message (ops-alert test)
   tool NAME...          Install these CLI/dev tools again and check that they work,
                         e.g. tool lazygit herdr
 EOF
@@ -152,6 +154,9 @@ case "$fix" in
     ;;
   restic-backup) /usr/local/bin/ops-restic backup ;;
   restic-test-restore) /usr/local/bin/ops-restic test-restore ;;
+  apps-backup) systemctl start ops-app-backup.service || die_fix "The backup failed" "See why: journalctl -u ops-app-backup -n 50"
+    ok "Every app is backed up" ;;
+  alerts-test) /usr/local/bin/ops-alert test ;;
   install-dns-tools) ensure_packages bind9-dnsutils ndisc6; ok "dig and rdisc6 installed" ;;
   adguard-ipv6)
     [[ -f /etc/systemd/system/ops-dns-ipv6.service ]] || die_fix "No fixed IPv6 address is set up here" "Set ADGUARD_IPV6=auto in this machine's settings and re-run the adguard module"
