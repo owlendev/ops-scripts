@@ -372,8 +372,18 @@ else
     fail "A machine called '$NAME' already exists" "Pick another name"
   [[ "$IP" =~ ^([0-9]{1,3}\.){3}[0-9]{1,3}/[0-9]{1,2}$ ]] ||
     fail "IP '$IP' should be an address with its network size, like 192.168.1.2/24" "Use a free address in your LAN and its prefix (usually /24). Servers need a fixed address, so DHCP isn't offered."
-  if ping -c 1 -W 1 "${IP%/*}" >/dev/null 2>&1; then
-    fail "Something already answers at ${IP%/*}" "Pick a free address. Tip: use one outside your router's DHCP range so it's never handed to a phone or laptop."
+  # Phones and Windows PCs often ignore ping, but every device on the LAN must answer ARP
+  # ("who has this address?"), which the ping triggers. Forget the old answer first, so
+  # one from a machine that's gone doesn't count.
+  ip neigh flush to "${IP%/*}" >/dev/null 2>&1 || true
+  taken=""
+  if ping -c 1 -W 1 "${IP%/*}" >/dev/null 2>&1; then taken="answers ping"
+  else
+    mac="$(ip neigh show to "${IP%/*}" 2>/dev/null | sed -n 's/.* lladdr \([^ ]*\).*/\1/p' | head -1 || true)"
+    [[ -n "$mac" ]] && taken="ignores ping, but is there: network card $mac"
+  fi
+  if [[ -n "$taken" ]]; then
+    fail "Something already uses ${IP%/*} ($taken)" "Pick a free address. Tip: use one outside your router's DHCP range so it's never handed to a phone or laptop."
   fi
   bjson="$(pvejson "/nodes/$NODE/network/$BRIDGE")" || fail "No network bridge '$BRIDGE' on this host" "Use the bridge your LAN is on (Proxmox → node → System → Network), usually vmbr0"
   [[ -n "$GW" ]] || GW="$(jq -r '.gateway // empty' <<< "$bjson")"

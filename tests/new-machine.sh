@@ -19,7 +19,12 @@ mock() { printf '#!/usr/bin/env bash\nT=%q\n%s\n' "$T" "$2" > "$T/bin/$1"; chmod
 
 mock id 'if [ "${1:-}" = -u ]; then echo 0; else exec /usr/bin/env -S id "$@"; fi'
 mock dpkg 'echo amd64'
-mock ping 'exit 1'   # nothing answers: every address is free
+mock ping 'exit 1'   # nothing answers ping
+# One device ignores ping but answers ARP; another left only a failed entry.
+mock ip 'case "$*" in
+  "neigh show to 192.0.2.77") echo "192.0.2.77 dev vmbr0 lladdr 02:00:00:00:00:77 REACHABLE" ;;
+  "neigh show to 192.0.2.5") echo "192.0.2.5 dev vmbr0 FAILED" ;;
+esac; exit 0'
 mock pveam 'case "$1" in
   available) echo "system          debian-13-standard_13.1-2_amd64.tar.zst" ;;
   list) echo "local:vztmpl/debian-13-standard_13.1-2_amd64.tar.zst" ;;
@@ -117,6 +122,9 @@ expect "create plain LXC: no /dev/net/tun" '! grep -q "dev/net/tun" "$T/lxc/203.
 
 new dns dns 204 192.0.2.6/24; rc=$?
 expect "name already used: refused" '[[ $rc != 0 ]] && grep -q "already exists" "$T/out"'
+
+new lxc quiet 205 192.0.2.77/24; rc=$?
+expect "address of a device that ignores ping: refused" '[[ $rc != 0 ]] && grep -q "02:00:00:00:00:77" "$T/out"'
 
 run --info; rc=$?
 expect "--info: valid JSON" '[[ $rc == 0 ]] && jq -e . "$T/out" >/dev/null'
