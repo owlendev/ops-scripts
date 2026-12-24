@@ -52,10 +52,41 @@ The name is yours to choose; it becomes `https://<name>.home.internal`.
 | `stirling-pdf` | PDF tools: merge, split, compress, OCR, sign | none | none |
 | `kavita` | Books, comics, manga, PDFs to read | `/srv/data/books` | create an account |
 | `audiobookshelf` | Audiobooks and podcasts | `/srv/data/audiobooks`, `/srv/data/podcasts` | create the root user |
+| `neko-brave` | Brave with ad blocking, streamed to a TV or any browser ([below](#brave-for-the-tv-neko-brave)) | none | any name, `NEKO_USER_PASSWORD` in its `.env` |
 | `basic` | Starting point for any image (used by `--image`) | you add volumes | |
 
 Databases and settings stay on the system disk and are in the nightly backup. Big
 files on `/srv/data` are **not** (too big): give that disk its own copy.
+
+### Brave for the TV (neko-brave)
+
+A Brave browser that runs on the apps VM and shows up in a browser tab, with sound
+(it uses [neko](https://github.com/m1k1o/neko)). Open it on a TV that has no ad blocker: the
+browsing happens on the server, with Brave's Shields, uBlock Origin Lite and SponsorBlock,
+behind AdGuard.
+
+```bash
+sudo ops-app new brave --template neko-brave && sudo ops-app up brave
+```
+
+Open `https://brave.home.internal`, type any name and the password `NEKO_USER_PASSWORD`
+from `/srv/apps/brave/.env`. `NEKO_ADMIN_PASSWORD` also lets you take control back from
+someone else.
+
+- **The video doesn't go through Caddy.** It uses UDP port 52000 on the VM's LAN address
+  (`NEKO_LAN_IP` in `.env`, filled in for you), not published to the internet. If the
+  page opens but stays black, that port is the first thing to check, and also whether
+  `NEKO_LAN_IP` is still the VM's address.
+- **It's a guest browser.** Sign-ins and history are forgotten when it restarts.
+  Downloads, bookmarks and saved passwords are turned off by the image.
+- **CPU:** it plays the video and compresses the stream for the TV on the CPU. Start at
+  `NEKO_SCREEN=1280x720@30` (the default); `1920x1080@30` uses about twice as much. On
+  Proxmox set the VM's CPU **Type** to `host` (VM → Hardware → Processors, then Shutdown
+  and Start the VM): the default `kvm64` hides AVX2, which video relies on.
+- **The certificate on a TV:** most TVs can't install the `ca.home.internal` certificate.
+  Open any app's address on the TV first; if it refuses rather than warns, the page
+  needs a real certificate (`PROXY_TLS=cloudflare` with your own domain).
+- **Easier to use with** a wireless keyboard with a touchpad plugged into the TV.
 
 ## Your own app from Git (Kontor, a website, a SaaS)
 

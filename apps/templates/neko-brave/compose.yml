@@ -1,0 +1,46 @@
+# Brave in a browser tab (neko): https://{{HOST}}
+# Made by `ops-app new --template neko-brave`. Start: ops-app up {{NAME}}
+#
+# For screens without ad blocking (a TV): this Brave runs on the server and is
+# streamed to the TV over WebRTC, with sound. Brave's Shields block ads, and
+# AdGuard blocks more at the DNS level.
+#
+# The page goes through Caddy like every app. The video goes over one UDP port,
+# 52000, published only on this VM's LAN address ({{VM_IP}}), not to the internet.
+# (WebRTC can't go through Caddy.) If this VM's address changes, change it in .env.
+#
+# Passwords: NEKO_USER_PASSWORD (to watch and use it), NEKO_ADMIN_PASSWORD (also
+# lets you take control from others). Both in .env.
+#
+# The image's Brave comes with uBlock Origin Lite and SponsorBlock, and runs as a
+# guest: nothing is kept (sign-ins, history) when it restarts. Downloads, bookmarks
+# and the password manager are turned off by the image. Nothing to back up.
+name: {{NAME}}
+
+services:
+  app:
+    image: ghcr.io/m1k1o/neko/brave:latest
+    restart: unless-stopped
+    shm_size: 2gb                      # Brave needs more than Docker's default 64 MB
+    environment:
+      NEKO_DESKTOP_SCREEN: ${NEKO_SCREEN:-1280x720@30}
+      NEKO_MEMBER_PROVIDER: multiuser
+      NEKO_MEMBER_MULTIUSER_USER_PASSWORD: ${NEKO_USER_PASSWORD}
+      NEKO_MEMBER_MULTIUSER_ADMIN_PASSWORD: ${NEKO_ADMIN_PASSWORD}
+      NEKO_WEBRTC_UDPMUX: 52000
+      NEKO_WEBRTC_ICELITE: "true"
+      NEKO_WEBRTC_NAT1TO1: ${NEKO_LAN_IP}
+    ports:
+      - "${NEKO_LAN_IP}:52000:52000/udp"
+    security_opt: ["no-new-privileges:true"]
+    networks:
+      default: {}
+      proxy:
+        aliases: [{{NAME}}]
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "3" }
+
+networks:
+  proxy:
+    external: true

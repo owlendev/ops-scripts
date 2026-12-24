@@ -291,7 +291,8 @@ cmd_new() {
     [[ -f "$t/$f" ]] || continue
     local out="$d/$f"; [[ "$f" == env ]] && out="$d/.env"
     sed -e "s|{{NAME}}|$name|g" -e "s|{{HOST}}|$(host_of "$name")|g" -e "s|{{IMAGE}}|$image|g" \
-        -e "s|{{PORT}}|$port|g" -e "s|{{SUBNET}}|$PROXY_SUBNET|g" -e "s|{{DATA}}|$DATA|g" "$t/$f" > "$out"
+        -e "s|{{PORT}}|$port|g" -e "s|{{SUBNET}}|$PROXY_SUBNET|g" -e "s|{{DATA}}|$DATA|g" \
+        -e "s|{{VM_IP}}|$(vm_ip)|g" "$t/$f" > "$out"
     # Each {{SECRET}} becomes its own random password.
     while grep -q '{{SECRET}}' "$out"; do
       sed -i "0,/{{SECRET}}/s//$(gen_secret)/" "$out"
