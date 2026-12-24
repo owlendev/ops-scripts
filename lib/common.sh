@@ -381,3 +381,110 @@ write_if_changed() {
   rm -f "$tmp"
   return 0
 }
+
+# --- Docker storage ----------------------------------------------------------------
+# Used by modules/70-docker.sh, checks/clean.sh and checks/audit.sh. Never touches
+# volumes (databases, uploads), never 'image prune -a' (older images for a rollback),
+# never deletes files in /var/lib/docker by hand.
+
+# A size as Docker prints it (37.96GB, 512MB, 1.2kB, 0B, 10GiB) -> bytes. Unknown -> 0.
+docker_bytes() {
+  awk -v s="$1" 'BEGIN {
+    if (match(s, /^[0-9.]+/) == 0) { print 0; exit }
+    n = substr(s, 1, RLENGTH); u = toupper(substr(s, RLENGTH + 1)); sub(/I?B$/, "", u)
+    m = 1
+    if (u == "K") m = 1024; else if (u == "M") m = 1024^2; else if (u == "G") m = 1024^3
+    else if (u == "T") m = 1024^4; else if (u != "") { print 0; exit }
+    printf "%.0f\n", n * m }'
+}
+
+# What daemon.json gets (a jq program; $max = the cap, $fresh = no file before):
+# - log limits, if json-file logs (Docker's default) have none: without them a log
+#   grows forever. (New containers only: running ones keep what they started with.)
+# - the build-cache cap, unless a cap or a GC policy of its own is already there. A
+#   defaultKeepStorage alone stays, with the cap next to it: Docker reads that old
+#   name as defaultReservedSpace, a floor it never trims below, not a cap.
+# - on a new file, live-restore: restarting Docker then leaves containers running.
+# Every other setting stays as it is.
+DOCKER_DAEMON_JQ='
+  (if ((.["log-driver"] // "json-file") == "json-file") and (((.["log-opts"] // {}) | has("max-size")) | not)
+   then .["log-driver"] = "json-file" | .["log-opts"] = ((.["log-opts"] // {}) + {"max-size": "10m", "max-file": "3"})
+   else . end)
+  | (if $max == "" then .
+     elif ((.builder.gc // {}) | keys | map(ascii_downcase) | any(. == "defaultmaxusedspace" or . == "policy")) then .
+     else .builder.gc = ((.builder.gc // {}) | if has("enabled") then . else . + {"enabled": true} end
+                        | . + {"defaultMaxUsedSpace": $max})
+     end)
+  | (if $fresh then . + {"live-restore": true} else . end)'
+
+# Merge the settings above into daemon.json (default /etc/docker/daemon.json), keeping
+# everything else: back up the old file, check the new one with 'dockerd --validate',
+# then put it in place. A file that isn't valid JSON, or a failed check, leaves the old
+# file as it is. Restarts Docker only if the file changed (docker_restart_safely).
+# Nothing happens without Docker. Returns 1 only when something stopped the change.
+docker_daemon_apply() {
+  local f="${1:-/etc/docker/daemon.json}" max="${DOCKER_BUILD_CACHE_MAX:-}" cur fresh=false new tmp out bak
+  command -v docker >/dev/null || { info "Docker isn't installed: nothing to set"; return 0; }
+  command -v jq >/dev/null || { err "jq is missing, so $f was left as it is"; return 1; }
+  if [[ -n "$max" && ! "$max" =~ ^[0-9]+(\.[0-9]+)?([kKmMgGtT]([iI]?[bB])?|[bB])?$ ]]; then
+    err "DOCKER_BUILD_CACHE_MAX='$max' isn't a size like 10GB: $f left as it is"; return 1
+  fi
+  if [[ -s "$f" ]]; then
+    cur="$(cat "$f")"
+    jq -e 'type == "object"' >/dev/null 2>&1 <<< "$cur" ||
+      { err "$f isn't valid JSON, so it was left as it is. See what's wrong: jq . $f"; return 1; }
+  else
+    cur='{}'; fresh=true
+  fi
+  new="$(jq --arg max "$max" --argjson fresh "$fresh" "$DOCKER_DAEMON_JQ" <<< "$cur")" ||
+    { err "Couldn't merge the settings into $f: left as it is"; return 1; }
+  if [[ "$fresh" == false && "$(jq -S . <<< "$cur")" == "$(jq -S . <<< "$new")" ]]; then
+    ok "$f already has log limits and a build-cache cap"
+    return 0
+  fi
+  tmp="$(mktemp)"; printf '%s\n' "$new" > "$tmp"
+  if ! dockerd --help 2>&1 | grep -q -- '--validate'; then
+    rm -f "$tmp"; err "This dockerd can't check a config (--validate, Docker 23+): $f left as it is"; return 1
+  fi
+  if ! out="$(dockerd --validate --config-file="$tmp" 2>&1)"; then
+    rm -f "$tmp"; err "Docker rejected the new $f, so the old one stays: $(_one_line "$out")"; return 1
+  fi
+  if [[ "$fresh" == false ]]; then
+    bak="$f.bak-$(date +%Y%m%d-%H%M%S)"; cp -p "$f" "$bak"; info "Old settings kept in $bak"
+  fi
+  install -m 0644 -D "$tmp" "$f"; rm -f "$tmp"
+  ok "Updated $f (log limits, build cache capped at $(jq -r '.builder.gc.defaultMaxUsedSpace // "its own setting"' "$f"))"
+  docker_restart_safely
+}
+
+# Restart Docker to load daemon.json, without stopping containers by surprise: right
+# away if nothing would stop (live-restore on, or nothing running); otherwise ask in
+# a terminal, and with no one to ask, leave it and say how.
+docker_restart_safely() {
+  local live running a=""
+  if ! systemctl is-active --quiet docker; then info "Docker isn't running: the settings apply when it starts"; return 0; fi
+  live="$(docker info -f '{{.LiveRestoreEnabled}}' 2>/dev/null || true)"
+  running="$(docker ps -q 2>/dev/null | wc -l | tr -d ' ')"
+  if [[ "$live" == true || "$running" == 0 ]]; then
+    systemctl restart docker && ok "Restarted Docker ($([[ "$live" == true ]] && echo "live-restore: containers kept running" || echo "no containers were running"))"
+    return 0
+  fi
+  warn "live-restore isn't on, so restarting Docker stops the $running running container(s) for a moment"
+  [[ -t 0 ]] && read -rp "Restart Docker now? [y/N] " a
+  if [[ "$a" =~ ^[yY] ]]; then
+    systemctl restart docker && ok "Restarted Docker"
+  else
+    warn "Docker wasn't restarted: the new settings apply at its next restart (sudo systemctl restart docker)"
+  fi
+}
+
+# Clean what Docker can rebuild or no longer uses: build cache unused for 7 days, and
+# dangling images (no name: what an update leaves behind). Prints what it freed.
+docker_tidy() {
+  local out
+  command -v docker >/dev/null && docker info >/dev/null 2>&1 || return 0
+  out="$(docker builder prune -af --filter until=168h 2>&1 | awk '/reclaimed/ { print $NF }')"
+  info "Build cache unused for 7 days: freed ${out:-0B}"
+  out="$(docker image prune -f 2>&1 | awk '/reclaimed/ { print $NF }')"
+  info "Images with no name (left over from updates): freed ${out:-0B}"
+}

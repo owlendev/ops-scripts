@@ -16,7 +16,9 @@ Fixes:
   reboot                Reboot now
   auto-updates          Enable unattended security updates
   ntp                   Turn on network time sync
-  disk                  Free disk space (apt cache, old packages, journal > 200M)
+  disk                  Free disk space: Docker build cache unused for 7 days and images
+                        with no name, apt cache, unused packages, journal > 200M (checks/clean.sh)
+  docker-limits         Log limits and a build-cache cap in /etc/docker/daemon.json (merged)
   ssh-hardening         Keys-only SSH, no root login (keeps the current SSH port)
   lock-users USER...    Lock the password of these accounts
   firewall              Enable UFW (keeps the current SSH port open)
@@ -82,13 +84,11 @@ case "$fix" in
     sleep 3
     ok "NTP enabled (synchronized: $(timedatectl show -p NTPSynchronized --value))"
     ;;
-  disk)
-    before=$(df --output=avail -h / | tail -1 | tr -d ' ')
-    apt_get clean
-    apt_get autoremove --purge
-    journalctl --vacuum-size=200M 2>&1 | tail -1
-    ok "Free space on /: $before -> $(df --output=avail -h / | tail -1 | tr -d ' ')"
-    if command -v docker >/dev/null; then info "Docker images can also use a lot of space: 'docker system df' (clean up with care)"; fi
+  disk) bash "$OPS_ROOT/checks/clean.sh" --yes ;;
+  docker-limits)
+    command -v docker >/dev/null || die "Docker isn't installed here"
+    ensure_packages jq
+    docker_daemon_apply /etc/docker/daemon.json
     ;;
   ssh-hardening) bash "$MOD/40-ssh-hardening.sh" ;;
   lock-users)

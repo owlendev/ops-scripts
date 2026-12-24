@@ -66,6 +66,7 @@ Options → Firewall: Yes**). Proxmox then still allows its web UI (8006) and SS
 - UFW status and rules, fail2ban status and current bans
 - every port listening on a non-localhost address, with the process name, and rpcbind (port 111) exposed
 - Docker containers publishing ports that UFW doesn't allow (Docker bypasses UFW). Ports UFW allows anyway, like 80/443 on a reverse proxy, are fine.
+- Docker's storage: container logs have size limits, the build cache has a cap (not only `defaultKeepStorage`), and it isn't well over that cap (1.5×). Only reports; cleaning is [`checks/clean.sh`](commands.md#checkscleansh-free-disk-space)
 - nginx version hiding
 - the app proxy (where it runs): Caddy running with a valid config, no other container publishing ports, the root certificate exported for `http://ca.<domain>`
 - AdGuard Home (where it runs): the service is up, it answers DNS on port 53, the local names ops-scripts set (`ADGUARD_REWRITES`) answer with the right address, the fixed IPv6 address (`ADGUARD_IPV6`) is up, announced and answering, the DNS server your router announces over IPv6 knows the local names too, and on a second DNS server, that copying from the first one runs

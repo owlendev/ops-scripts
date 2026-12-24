@@ -145,6 +145,7 @@ func newHome(a *app) *home {
 	return &home{app: a, items: append(items, []menuItem{
 		{"setup", "Guided setup", setupDesc},
 		{"audit", "Audit & fix", "Check security and health, then fix problems with Enter"},
+		{"clean", "Clean up disk space", "What takes space for no reason (Docker cache, old images, logs), then clean it"},
 		{"module", "Run a module", "Run a single module on its own"},
 		{"secret", "Generate a secret", "App secrets, database passwords, SSH key help"},
 		{"quit", "Quit", ""},
@@ -182,6 +183,8 @@ func (p *home) open(key string) tea.Cmd {
 		return push(sp)
 	case "audit":
 		return push(newAudit(r))
+	case "clean":
+		return push(newClean(r))
 	case "module":
 		mp, err := newModuleMenu(r)
 		if err != nil {

@@ -121,6 +121,17 @@ compose() {
   (cd "$1" && shift && docker compose "$@")
 }
 
+# After an update: clean what it left behind. Build cache unused for 7 days and images
+# with no name (the version before). Never volumes, never tagged images: 'rollback'
+# rebuilds from Git and the recent cache keeps that fast. Never fails the update.
+tidy_docker() {
+  local b i
+  b="$(docker builder prune -af --filter until=168h 2>/dev/null | awk '/reclaimed/ { print $NF }')"
+  i="$(docker image prune -f 2>/dev/null | awk '/reclaimed/ { print $NF }')"
+  info "Cleaned up: build cache unused for 7 days ${b:-0B}, images with no name ${i:-0B}"
+  return 0
+}
+
 # One setting in an app's .env (file key), without its quotes.
 env_get() { sed -n "s/^$2=//p" "$1" 2>/dev/null | tail -1 | sed -E "s/^'(.*)'\$/\1/; s/^\"(.*)\"\$/\1/"; }
 # Set KEY='value' in place (added at the end if missing). Single quotes: compose takes it
@@ -522,7 +533,7 @@ cmd_compose() { # action name [args]
     up)      compose "$d" up -d --remove-orphans "$@"; ok "https://$(host_of "$name")" ;;
     down)    compose "$d" down "$@" ;;
     restart) compose "$d" restart "$@" ;;
-    pull)    compose "$d" pull "$@" && compose "$d" up -d "$@" ;;
+    pull)    compose "$d" pull "$@" && compose "$d" up -d "$@" && tidy_docker ;;
     ps)      compose "$d" ps "$@" ;;
     logs)    compose "$d" logs --tail 100 -f "$@" ;;
   esac
@@ -902,6 +913,7 @@ cmd_deploy() {
   meta_set "$name" GOOD_COMMIT "$(app_git "$name" rev-parse HEAD)"
 
   step "Done"
+  tidy_docker
   ok "$name is live at https://$(host_of "$name")"
   info "Update it later:  sudo ops-app update $name   (backs up first, and checks the new version answers)"
   info "Its settings:     sudo ops-app env $name      (file: $d/.env)"
@@ -1000,6 +1012,7 @@ cmd_update() {
   fi
   meta_set "$name" GOOD_COMMIT "$(app_git "$name" rev-parse HEAD)"
   meta_set "$name" AUTO_FAILED ""
+  tidy_docker
   ok "$name updated"
 }
 
@@ -1267,6 +1280,7 @@ cmd_upgrade() {
     cur="$next"
   done
   if [[ -n "$(compose "$d" ps -q 2>/dev/null)" ]] && caddy_running; then check_app "$name" 80 || hint "Look: sudo ops-app logs $name"; fi
+  tidy_docker
   ok "$name is on Nextcloud $cur"
 }
 

@@ -9,6 +9,7 @@ lives in the scripts. The UI only shows them and runs them.
 ./ops  (the dashboard)
  ├─ Guided setup, Run a module ──► bootstrap.sh  (runs modules/*.sh)
  ├─ Audit & fix ─────────────────► checks/audit.sh, checks/fix.sh
+ ├─ Clean up disk space ─────────► checks/clean.sh
  ├─ New machine, Machines ───────► proxmox/new-machine.sh   (only on Proxmox)
  └─ Apps ────────────────────────► ops-app      (or installs app-proxy first; `ops-app` alone opens this)
 ```
@@ -18,6 +19,7 @@ lives in the scripts. The UI only shows them and runs them.
 | [`./ops`](#ops-the-dashboard) | **The dashboard** (the Go UI in `tui/`) | — | any server |
 | [`bootstrap.sh`](#bootstrapsh-set-up-this-machine) | Sets up the machine it's on, by running modules | Guided setup, Run a module | any server |
 | [`checks/audit.sh`, `checks/fix.sh`](#checksauditsh-and-checksfixsh-check-and-repair) | Health and security report, and the fix for each problem | Audit & fix | any server |
+| [`checks/clean.sh`](#checkscleansh-free-disk-space) | What takes disk space for no reason, and a safe clean-up of it | Clean up disk space | any server |
 | [`proxmox/new-machine.sh`](#proxmoxnew-machinesh-create-lxcs-and-vms) | Creates LXCs and VMs from recipes and sets them up | New machine, Machines | the Proxmox host |
 | [`ops-app`](#ops-app-your-apps-behind-caddy) | Deploys, updates and backs up Docker apps behind Caddy. Alone, it opens the Apps screen | Apps (offers to install it where missing) | a machine with the `app-proxy` module |
 | [`ops-restic`](#ops-restic-encrypted-copies-elsewhere) | Encrypted copies of folders to a USB drive or the cloud: copy, list, restore, a restore drill | Audit & fix (copy now, restore drill) | a machine with the `restic` module |
@@ -82,6 +84,30 @@ sudo checks/audit.sh --json   # one JSON object per line (the UI reads this)
 
 In the UI: **Audit & fix**. Press Enter on a problem to run its fix.
 More: [Security notes and audit](security.md).
+
+## `checks/clean.sh`: free disk space
+
+Shows what takes space and what a clean-up would free, then cleans only what comes back by
+itself or isn't used any more.
+
+```bash
+sudo checks/clean.sh          # the report; changes nothing (in a terminal it then asks)
+sudo checks/clean.sh --yes    # clean without asking
+```
+
+| What | Cleaned? |
+|---|---|
+| Docker build cache unused for 7 days | yes (the rest is capped at `DOCKER_BUILD_CACHE_MAX`) |
+| Docker images with no name (left over from updates) | yes |
+| apt's download cache, packages nothing needs (`apt autoremove`) | yes |
+| System log (journal) | yes, down to 200 MB |
+| Docker volumes (databases, uploads) | **never**: unused ones are only listed |
+| Docker images with a name (older versions for going back) | never |
+| The biggest folders on `/` | only shown, for you to decide |
+
+In the UI: **Clean up disk space** (the report, then it asks). The audit's disk and Docker
+build-cache fixes run it too (`checks/fix.sh disk`). `ops-app` already does the Docker part
+after every update. More: [Docker's storage](modules.md#dockers-storage).
 
 ## `proxmox/new-machine.sh`: create LXCs and VMs
 

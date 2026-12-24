@@ -11,6 +11,9 @@
    Audit & fix
     Check security and health, then fix problems with Enter
 
+   Clean up disk space
+    What takes space for no reason (Docker cache, old images, logs), then clean it
+
    Run a module
     Run a single module on its own
 
@@ -22,6 +25,7 @@
 |---|---|
 | **Guided setup** | Modules checklist (defaults pre-ticked), then CLI tools and dev tools checklists, then settings, but only those for the modules you picked. Values are checked as you type: user exists, valid timezone, port 1–65535… Ends with a review, an optional **save as config file**, and **Run now**. |
 | **Audit & fix** | Scans the server and lists every check. Problems have a **[fix]** you apply with **Enter**. [More below.](#audit--fix) |
+| **Clean up disk space** | Shows what takes space (Docker build cache and images with no name, apt cache, unused packages, the system log, the biggest folders), then asks before cleaning. Never Docker volumes or named images. Same as [`checks/clean.sh`](commands.md#checkscleansh-free-disk-space). |
 | **Run a module** | Run one module on its own, e.g. just `tailscale` or `nginx`. |
 | **Apps** | Everything `ops-app` does, from menus: your apps, add one (template or any image), deploy from Git, update, roll back, start/stop/restart, logs, settings, remove; names for things outside Docker; back up and restore; check everything; trust the certificates. Where apps aren't set up yet, it explains what that installs and does it (`bootstrap.sh --only docker,app-proxy`). On a Proxmox host it points to New machine → apps instead. |
 | **Generate a secret** | App/JWT secrets, DB passwords, URL-safe and typeable passwords, made with Go's `crypto/rand`. Press **c** to copy to *your* clipboard, even over SSH (needs a terminal with OSC 52 support: kitty, Ghostty, WezTerm, iTerm2, Windows Terminal…). |

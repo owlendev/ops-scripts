@@ -17,7 +17,7 @@ They run in numeric order. All of them are **idempotent**, so re-running only ch
 | `kernel-hardening` | on | sysctl: SYN cookies, no ICMP redirects/source routing, log martians, restrict dmesg/kernel pointers |
 | `dev-tools` | off | git setup, lazygit, lazydocker, latest Neovim, LazyVim, herdr, all for `ADMIN_USER` (see [Tools installed](#tools-installed)) |
 | `tailscale` | off | Tailscale from its official repo, UFW rules for the tailnet, optional auto-login, Tailscale SSH, and closing public SSH (see [Tailscale](tailscale.md)) |
-| `docker` | off | Docker Engine + compose/buildx plugins from Docker's repo, log rotation, admin user in `docker` group |
+| `docker` | off | Docker Engine + compose/buildx plugins from Docker's repo, admin user in `docker` group, and storage kept in check: log limits and a build-cache cap (see [Docker's storage](#dockers-storage)) |
 | `aws-cli` | off | AWS CLI v2 |
 | `nginx` | off | nginx with version hidden, `snippets/security-headers.conf`, certbot. Requests a certificate if `CERTBOT_DOMAINS` is set |
 | `app-proxy` | off | Caddy in front of all Docker apps at `https://<name>.$APPS_DOMAIN`, the shared `proxy` network, and the `ops-app` command (see [Home lab on Proxmox](homelab/README.md)). Needs `docker`; not together with `nginx` |
@@ -25,6 +25,40 @@ They run in numeric order. All of them are **idempotent**, so re-running only ch
 | `restic` | off | Nightly **encrypted copy** of `RESTIC_PATHS` (default `/srv/data` and the app backups) to `RESTIC_REPOSITORY`: a USB drive or a cloud bucket, with restic. Adds `ops-restic` (backup, snapshots, restore, check, status). See [Copies elsewhere](homelab/README.md#copies-elsewhere-restic) |
 
 ---
+
+## Docker's storage
+
+Docker keeps things you no longer need: the build cache (pieces of every image built on
+the server) and the image of the previous version after each update. On a server that
+builds its apps, that can fill the disk (38 GB of build cache on one of them). Three things
+keep it in check:
+
+1. **A cap, set by the `docker` module.** It merges into `/etc/docker/daemon.json`:
+   - `builder.gc.defaultMaxUsedSpace` = `DOCKER_BUILD_CACHE_MAX` (10GB): Docker trims the
+     build cache above that by itself.
+   - Log limits for json-file logs (`max-size` 10m, 3 files), if there are none.
+   - On a new file only, `live-restore`, so restarting Docker leaves containers running.
+
+   Every other setting in the file stays. The old file is backed up first
+   (`daemon.json.bak-<date>`), the new one is checked with `dockerd --validate`, and
+   if the check fails the old one stays. A cap or GC `policy` you set yourself is left
+   alone. Docker restarts only if the file changed: right away when that stops nothing
+   (live-restore on, or no containers), otherwise it asks in a terminal, and from setup
+   or the UI it only says how. Safe to re-run; without Docker it does nothing.
+
+   `defaultKeepStorage` (the older name you'll see in guides) is **not** a cap on current
+   Docker: it now means `defaultReservedSpace`, the amount Docker always keeps. If a
+   server has only that, the module adds `defaultMaxUsedSpace` next to it.
+2. **A clean-up after every update.** `ops-app update`, `deploy`, `pull` and `upgrade` (and
+   automatic updates) remove build cache unused for 7 days and images with no name, and
+   say how much that freed. Nothing runs on a timer.
+3. **[`checks/clean.sh`](commands.md#checkscleansh-free-disk-space)**, any time, by hand or
+   from **Clean up disk space** in `./ops`. The audit warns when the build cache is well
+   over its cap (1.5×), when there's no cap, or when container logs have no limits.
+
+Never cleaned automatically: **volumes** (databases, uploads), images that still have a
+name (an older version you might go back to), and nothing is deleted by hand in
+`/var/lib/docker`.
 
 ## Tools installed
 

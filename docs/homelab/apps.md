@@ -140,6 +140,15 @@ Looks, and changes nothing: for apps from Git, how many new commits there are; f
 image, whether the tag they use has a newer image; for Nextcloud, whether the next major version is
 out. Next to each it prints the command that updates it. In the UI: **Apps → What can be updated**.
 
+### Disk space after updates
+
+Every successful `update`, `deploy`, `pull` and `upgrade` ends with a clean-up: build cache
+unused for 7 days, and images with no name (the version before). It says how much that
+freed. Volumes and named images are never touched, and `rollback` still works: it rebuilds
+the previous version from Git, and the recent cache keeps that fast. A failed update
+cleans nothing. For the whole machine: `sudo checks/clean.sh` ([Docker's
+storage](../modules.md#dockers-storage)).
+
 ### Update by itself when you push
 
 You don't need this: `outdated` and `update` do it by hand. It's off by default, per app, because

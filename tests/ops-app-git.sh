@@ -79,8 +79,11 @@ expect "hints: names it knows still work, others are left" 'grep -qE "^SECRET_KE
 # By hand: a rollback always goes back to the version that ran before the update.
 push good v2; run update site
 expect "update: to the new version" '[[ $rc == 0 && "$(version)" == v2 ]]'
+expect "update: cleans up after (old cache, images with no name)" 'grep -q "docker builder prune -af --filter until=168h" "$T/calls.log" && grep -qx "docker image prune -f" "$T/calls.log"'
+expect "update: never prunes volumes" '! grep -qE "volume prune|--volumes" "$T/calls.log"'
 push bad v3; run update site
 expect "update to a broken version: fails, says how to go back" '[[ $rc != 0 ]] && grep -q "ops-app rollback site" "$T/out"'
+expect "update to a broken version: no clean-up" '! grep -q "builder prune" "$T/calls.log"'
 run rollback site
 expect "rollback: back on v2" '[[ $rc == 0 && "$(version)" == v2 ]]'
 push bad v4; run update site; run rollback site

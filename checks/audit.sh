@@ -106,9 +106,9 @@ fi
 
 root_use=$(df --output=pcent / | tail -1 | tr -dc '0-9')
 if (( root_use >= 90 )); then
-  check fail system.disk "Root disk ${root_use}% full" disk "Free space: clean apt cache, old packages and journal logs"
+  check fail system.disk "Root disk ${root_use}% full" disk "Free space: Docker cache and images with no name, apt cache, unused packages, journal (never volumes)"
 elif (( root_use >= 80 )); then
-  check warn system.disk "Root disk ${root_use}% full" disk "Free space: clean apt cache, old packages and journal logs"
+  check warn system.disk "Root disk ${root_use}% full" disk "Free space: Docker cache and images with no name, apt cache, unused packages, journal (never volumes)"
 else
   check pass system.disk "Root disk ${root_use}% used"
 fi
@@ -220,6 +220,52 @@ fi
 if command -v nginx >/dev/null; then
   if nginx -T 2>/dev/null | grep -qE '^\s*server_tokens\s+off'; then check pass network.nginx-tokens "nginx hides its version"
   else check warn network.nginx-tokens "nginx shows its version in responses" nginx-tokens "Set server_tokens off and reload nginx"; fi
+fi
+
+# --- Docker storage (only reports; cleaning is checks/clean.sh) -----------------
+if command -v docker >/dev/null && systemctl is-active --quiet docker; then
+  heading "Docker storage"
+  daemon_json=/etc/docker/daemon.json
+  # One setting from daemon.json: jq when it's there, else a plain search.
+  djson() { # jq-path grep-key
+    if command -v jq >/dev/null; then jq -r "$1 // empty" "$daemon_json" 2>/dev/null
+    else grep -oE "\"$2\"[[:space:]]*:[[:space:]]*\"[^\"]*\"" "$daemon_json" 2>/dev/null | head -1 | sed -E 's/.*"([^"]*)"$/\1/'; fi
+  }
+  limits_fix="Merge log limits and a build-cache cap into $daemon_json (keeps your other settings; restarts Docker, asking first if containers would stop)"
+
+  log_driver="$(docker info -f '{{.LoggingDriver}}' 2>/dev/null)"
+  if [[ "$log_driver" != json-file ]]; then
+    check pass docker.logs "Container logs go to '$log_driver' (not json-file, which needs limits)"
+  elif [[ -n "$(djson '.["log-opts"]["max-size"]' max-size)" ]]; then
+    check pass docker.logs "Container logs are limited (max-size $(djson '.["log-opts"]["max-size"]' max-size))"
+  else
+    check warn docker.logs "Container logs have no size limit: each one grows forever" docker-limits "$limits_fix" caution
+  fi
+
+  cap="$(djson '.builder.gc.defaultMaxUsedSpace' defaultMaxUsedSpace)"
+  if [[ -n "$cap" ]]; then
+    check pass docker.build-cap "Build cache capped at $cap"
+  elif [[ -n "$(djson '.builder.gc.policy | if . then "x" else empty end' policy)" ]]; then
+    check pass docker.build-cap "Build cache has its own GC policy in $daemon_json"
+  elif [[ -n "$(djson '.builder.gc.defaultKeepStorage' defaultKeepStorage)" ]]; then
+    check warn docker.build-cap "Build cache: only defaultKeepStorage is set, which current Docker reads as a floor it keeps, not a cap" \
+      docker-limits "$limits_fix" caution
+  else
+    check warn docker.build-cap "Build cache has no cap: it can grow until the disk is full" docker-limits "$limits_fix" caution
+  fi
+
+  # Over the cap by a clear margin (1.5x): the cap isn't working, or isn't loaded yet.
+  cache="$(docker system df --format '{{.Type}}\t{{.Size}}' 2>/dev/null | awk -F'\t' '$1 == "Build Cache" { print $2 }')"
+  limit="${cap:-${DOCKER_BUILD_CACHE_MAX:-10GB}}"
+  cache_b="$(docker_bytes "${cache:-0B}")"; limit_b="$(docker_bytes "$limit")"
+  if (( limit_b > 0 && cache_b * 2 > limit_b * 3 )); then
+    check warn docker.build-cache "Build cache is ${cache}, well over its limit of $limit" disk \
+      "Clean up: build cache unused for 7 days, images with no name, apt cache, journal (never volumes)"
+  else
+    check pass docker.build-cache "Build cache: ${cache:-0B} (limit $limit)"
+  fi
+  dangling="$(docker images -qf dangling=true 2>/dev/null | wc -l | tr -d ' ')"
+  detail "images with no name (left over from updates): $dangling; clean with: sudo $OPS_ROOT/checks/clean.sh"
 fi
 
 # --- App proxy (Caddy in front of the Docker apps) ---------------------------------

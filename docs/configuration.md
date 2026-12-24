@@ -64,6 +64,7 @@ All variables are in `config/default.env`. The main ones:
 | `AUTO_UPDATES_REBOOT` | `no` | Let unattended-upgrades reboot at `AUTO_UPDATES_REBOOT_TIME` |
 | `REBOOT_IF_REQUIRED` | `no` | Reboot at the end of bootstrap if a kernel update needs it |
 | `DOCKER_ADD_ADMIN_TO_GROUP` | `yes` | Put `ADMIN_USER` in the `docker` group (docker without sudo; that's root-equivalent) |
+| `DOCKER_BUILD_CACHE_MAX` | `10GB` | Cap on Docker's build cache (`builder.gc.defaultMaxUsedSpace` in `daemon.json`); Docker trims above it. Empty = leave the builder settings alone. See [Docker's storage](modules.md#dockers-storage) |
 | `INSTALL_CERTBOT` | `yes` | With the `nginx` module: install certbot for Let's Encrypt certificates |
 | `CERTBOT_DOMAINS` / `CERTBOT_EMAIL` | empty | Request a Let's Encrypt cert (DNS must already point to the server) |
 | `TAILSCALE_ADVERTISE_ROUTES` | empty | Subnet router: LAN addresses tailnet devices may reach, e.g. `"192.168.1.50/32 192.168.1.2/32"` |

@@ -26,19 +26,12 @@ else
   ok "Docker already installed"
 fi
 
-# Rotate container logs; the default json-file driver grows without limit.
-if [[ ! -f /etc/docker/daemon.json ]]; then
-  mkdir -p /etc/docker
-  cat > /etc/docker/daemon.json <<'EOF'
-{
-  "log-driver": "json-file",
-  "log-opts": { "max-size": "10m", "max-file": "3" },
-  "live-restore": true
-}
-EOF
-  systemctl restart docker
-  info "Wrote /etc/docker/daemon.json (log rotation)"
-fi
+# Keep Docker's storage in check: log limits (json-file logs grow without limit) and a
+# cap on the build cache (DOCKER_BUILD_CACHE_MAX), merged into daemon.json with every
+# other setting kept. Restarts Docker only if the file changed, and asks first if that
+# would stop containers. Clean up by hand any time: sudo checks/clean.sh
+ensure_packages jq
+docker_daemon_apply /etc/docker/daemon.json || warn "Docker's settings weren't changed (see above)"
 
 systemctl enable --now docker containerd >/dev/null 2>&1
 
