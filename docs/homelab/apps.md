@@ -52,7 +52,7 @@ The name is yours to choose; it becomes `https://<name>.home.internal`.
 | `stirling-pdf` | PDF tools: merge, split, compress, OCR, sign | none | none |
 | `kavita` | Books, comics, manga, PDFs to read | `/srv/data/books` | create an account |
 | `audiobookshelf` | Audiobooks and podcasts | `/srv/data/audiobooks`, `/srv/data/podcasts` | create the root user |
-| `neko-brave` | Brave with ad blocking, streamed to a TV or any browser ([below](#brave-for-the-tv-neko-brave)) | none | any name, `NEKO_USER_PASSWORD` in its `.env` |
+| `neko-brave` | Brave with ad blocking, streamed to a TV or any browser ([below](#brave-for-the-tv-neko-brave)) | none | any name, the password you chose |
 | `basic` | Starting point for any image (used by `--image`) | you add volumes | |
 
 Databases and settings stay on the system disk and are in the nightly backup. Big
@@ -69,14 +69,18 @@ behind AdGuard.
 sudo ops-app new brave --template neko-brave && sudo ops-app up brave
 ```
 
-Open `https://brave.home.internal`, type any name and the password `NEKO_USER_PASSWORD`
-from `/srv/apps/brave/.env`. `NEKO_ADMIN_PASSWORD` also lets you take control back from
-someone else.
+`new` asks for the password to open it (in the ops UI: **Apps → Add an app → neko-brave**).
+Empty means no password: anyone on your network or tailnet can open it and use it. Open
+`https://brave.home.internal`, type any name and that password. It's `NEKO_PASSWORD` in
+`/srv/apps/brave/.env`: change it there (or empty it), then `sudo ops-app up brave`. The
+password gives full control, taking it back from another screen included. A login lasts
+30 days, restarts included.
 
 - **The video doesn't go through Caddy.** It uses UDP port 52000 on the VM's LAN address
   (`NEKO_LAN_IP` in `.env`, filled in for you), not published to the internet. If the
-  page opens but stays black, that port is the first thing to check, and also whether
-  `NEKO_LAN_IP` is still the VM's address.
+  VM's address changes, or the app is restored on another machine, `ops-app up` puts the
+  new address in, and `ops-app doctor` warns when it's wrong. If the page opens but
+  stays black, that port is the first thing to check.
 - **It's a guest browser.** Sign-ins and history are forgotten when it restarts.
   Downloads, bookmarks and saved passwords are turned off by the image.
 - **CPU:** it plays the video and compresses the stream for the TV on the CPU. Start at
@@ -84,8 +88,9 @@ someone else.
   Proxmox set the VM's CPU **Type** to `host` (VM → Hardware → Processors, then Shutdown
   and Start the VM): the default `kvm64` hides AVX2, which video relies on.
 - **The certificate on a TV:** most TVs can't install the `ca.home.internal` certificate.
-  Open any app's address on the TV first; if it refuses rather than warns, the page
-  needs a real certificate (`PROXY_TLS=cloudflare` with your own domain).
+  LG (webOS) can't: "Proceed anyway" gives a white page, because the TV still blocks the
+  page's live connection. Such a TV needs a certificate it already trusts: your own
+  domain with `PROXY_TLS=cloudflare`.
 - **Easier to use with** a wireless keyboard with a touchpad plugged into the TV.
 
 ## Your own app from Git (Kontor, a website, a SaaS)

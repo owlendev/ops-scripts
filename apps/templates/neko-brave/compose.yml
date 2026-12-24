@@ -9,12 +9,12 @@
 # 52000, published only on this VM's LAN address ({{VM_IP}}), not to the internet.
 # (WebRTC can't go through Caddy.) If this VM's address changes, change it in .env.
 #
-# Passwords: NEKO_USER_PASSWORD (to watch and use it), NEKO_ADMIN_PASSWORD (also
-# lets you take control from others). Both in .env.
+# The password is NEKO_PASSWORD in .env (empty = no password). Logins last 30 days
+# and survive restarts (the 'sessions' volume).
 #
 # The image's Brave comes with uBlock Origin Lite and SponsorBlock, and runs as a
 # guest: nothing is kept (sign-ins, history) when it restarts. Downloads, bookmarks
-# and the password manager are turned off by the image. Nothing to back up.
+# and the password manager are turned off by the image.
 name: {{NAME}}
 
 services:
@@ -22,16 +22,33 @@ services:
     image: ghcr.io/m1k1o/neko/brave:latest
     restart: unless-stopped
     shm_size: 2gb                      # Brave needs more than Docker's default 64 MB
+    # The image's own start, after: the sessions folder belongs to neko; with no
+    # password anyone may log in (neko's 'noauth'); see below for the user password.
+    command:
+      - sh
+      - -c
+      - |
+        chown neko:neko /var/lib/neko
+        if [ -z "$$LOGIN_PASSWORD" ]; then export NEKO_MEMBER_PROVIDER=noauth; fi
+        # Your password logs in as admin: the user-only password is random, never used.
+        export NEKO_MEMBER_MULTIUSER_USER_PASSWORD="$$(head -c 24 /dev/urandom | base64)"
+        exec /usr/bin/supervisord -c /etc/neko/supervisord.conf
     environment:
+      LOGIN_PASSWORD: ${NEKO_PASSWORD:-}   # not NEKO_PASSWORD: neko reads that as its old user password
       NEKO_DESKTOP_SCREEN: ${NEKO_SCREEN:-1280x720@30}
       NEKO_MEMBER_PROVIDER: multiuser
-      NEKO_MEMBER_MULTIUSER_USER_PASSWORD: ${NEKO_USER_PASSWORD}
-      NEKO_MEMBER_MULTIUSER_ADMIN_PASSWORD: ${NEKO_ADMIN_PASSWORD}
+      # Your password, with full control (taking it back from another screen included).
+      NEKO_MEMBER_MULTIUSER_ADMIN_PASSWORD: ${NEKO_PASSWORD:-}
+      NEKO_SESSION_FILE: /var/lib/neko/sessions.json
+      NEKO_SESSION_COOKIE_ENABLED: "true"
+      NEKO_SESSION_COOKIE_EXPIRATION: 720h      # stay logged in for 30 days
       NEKO_WEBRTC_UDPMUX: 52000
       NEKO_WEBRTC_ICELITE: "true"
       NEKO_WEBRTC_NAT1TO1: ${NEKO_LAN_IP}
     ports:
       - "${NEKO_LAN_IP}:52000:52000/udp"
+    volumes:
+      - sessions:/var/lib/neko
     security_opt: ["no-new-privileges:true"]
     networks:
       default: {}
@@ -40,6 +57,9 @@ services:
     logging:
       driver: json-file
       options: { max-size: "10m", max-file: "3" }
+
+volumes:
+  sessions:
 
 networks:
   proxy:

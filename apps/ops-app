@@ -97,7 +97,11 @@ need_docker() { docker info >/dev/null 2>&1 || die "Can't use Docker. Run with s
 caddy_running() { [[ "$(docker inspect -f '{{.State.Running}}' caddy 2>/dev/null)" == true ]]; }
 # This VM's IPv4 addresses (hostname -I is Debian-only).
 vm_ips() { ip -4 -o addr show scope global 2>/dev/null | awk '{ sub(/\/.*/, "", $4); print $4 }'; }
-vm_ip() { vm_ips | head -1; }
+# Its address on the LAN: the one its traffic leaves from, not docker0's or tailscale0's.
+vm_ip() {
+  local ip; ip="$(ip -4 route get 1.1.1.1 2>/dev/null | sed -n 's/.* src \([0-9.]*\).*/\1/p')"
+  if [[ -n "$ip" ]]; then echo "$ip"; else vm_ips | head -1; fi
+}
 gen_secret() { openssl rand -base64 33 | tr -d '/+=\n' | cut -c1-32; }
 
 # One job at a time: an update, a backup and a restore of the same data mustn't overlap
@@ -112,7 +116,51 @@ take_lock() {
 }
 
 # docker compose in an app's folder (so its .env, COMPOSE_FILE and profiles apply).
-compose() { (cd "$1" && shift && docker compose "$@"); }
+compose() {
+  [[ " $* " == *" up "* ]] && fix_vm_ip "$(basename "$1")"
+  (cd "$1" && shift && docker compose "$@")
+}
+
+# One setting in an app's .env (file key), without its quotes.
+env_get() { sed -n "s/^$2=//p" "$1" 2>/dev/null | tail -1 | sed -E "s/^'(.*)'\$/\1/; s/^\"(.*)\"\$/\1/"; }
+# Set KEY='value' in place (added at the end if missing). Single quotes: compose takes it
+# as it is, $ and # included. A value can't contain ' (valid_answer refuses it).
+env_put() { # file key value
+  local f="$1" tmp; tmp="$(mktemp "$f.XXXX")"
+  K="$2" V="'$3'" awk -F= '$1 == ENVIRON["K"] && !done { print ENVIRON["K"] "=" ENVIRON["V"]; done = 1; next }
+    { print } END { if (!done) print ENVIRON["K"] "=" ENVIRON["V"] }' "$f" > "$tmp"
+  chmod 600 "$tmp"; mv -f "$tmp" "$f"
+}
+
+# A template setting that holds this VM's address (template.conf VM_IP_KEY): if the VM's
+# address changed, or the app was restored on another machine, put the current one in.
+fix_vm_ip() { # name
+  local key f cur now
+  key="$(meta_get "$1" VM_IP_KEY)"; [[ -n "$key" ]] || return 0
+  f="$APPS_DIR/$1/.env"; [[ -f "$f" ]] || return 0
+  cur="$(env_get "$f" "$key")"; now="$(vm_ip)"
+  [[ -n "$now" && " $(vm_ips | tr '\n' ' ') " != *" $cur "* ]] || return 0
+  env_put "$f" "$key" "$now"
+  info "$key in $f was '$cur', which isn't this VM's address; now $now"
+}
+
+# A template's question (template.conf ASK="KEY|Question"). An answer can't hold ' or a
+# line break; anything else goes, empty included.
+valid_answer() { [[ "$1" != *"'"* && "$1" != *$'\n'* ]]; }
+ask_answer() { # key question -> ANSWER; hidden and asked twice when KEY is a password
+  local a b
+  while :; do
+    if [[ "$1" == *PASSWORD* ]]; then
+      read -rsp "$2: " a; echo
+      [[ -n "$a" ]] && { read -rsp "Again, to be sure: " b; echo; [[ "$a" == "$b" ]] || { warn "They don't match; once more"; continue; }; }
+    else
+      read -rp "$2: " a
+    fi
+    valid_answer "$a" && break
+    warn "It can't contain ' (a single quote); once more"
+  done
+  ANSWER="$a"
+}
 
 # Validate the whole config with the change in place; on error, undo it.
 apply_config() { # changed_file backup_or_empty
@@ -279,11 +327,24 @@ cmd_new() {
 
   # template.conf: SERVICE, PORT, NOTE (SERVICE is local so a template can't leak it)
   # shellcheck disable=SC2034
-  local SERVICE=app PORT=80 NOTE="" HOOK="" DIRS="" DIR_OWNER="" DIR_MODE=""
+  local SERVICE=app PORT=80 NOTE="" HOOK="" DIRS="" DIR_OWNER="" DIR_MODE="" ASK="" VM_IP_KEY=""
   # shellcheck disable=SC1091
   [[ -f "$t/template.conf" ]] && . "$t/template.conf"
   port="${port:-$PORT}"
   [[ "$port" =~ ^[0-9]+$ ]] || die "--port must be a number"
+
+  # Its question (ASK), answered before anything is made: from OPS_APP_ANSWER (the ops
+  # UI), else asked in a terminal, else the template's own value in .env stays.
+  local ask_key="" ANSWER="" answered=0
+  if [[ -n "$ASK" ]]; then
+    ask_key="${ASK%%|*}"
+    if [[ -v OPS_APP_ANSWER ]]; then
+      ANSWER="$OPS_APP_ANSWER"; answered=1
+      valid_answer "$ANSWER" || die "The answer to '${ASK#*|}' can't contain ' (a single quote)"
+    elif [[ -t 0 ]]; then
+      ask_answer "$ask_key" "${ASK#*|}"; answered=1
+    fi
+  fi
 
   mkdir -p "$d"
   local f
@@ -299,10 +360,12 @@ cmd_new() {
     done
   done
   [[ -f "$d/.env" ]] && chmod 600 "$d/.env"
+  (( answered )) && env_put "$d/.env" "$ask_key" "$ANSWER"
   ok "Created $d"
   # Where it came from, kept in its backups: restoring on a new machine says how to make it again.
   meta_set "$name" FROM_TEMPLATE "$tpl"
   [[ -n "$image" ]] && meta_set "$name" FROM_IMAGE "$image"
+  [[ -n "$VM_IP_KEY" ]] && meta_set "$name" VM_IP_KEY "$VM_IP_KEY"
   # Folders for its big files, on the data disk (template.conf: DIRS, DIR_OWNER, DIR_MODE).
   if [[ -n "$DIRS" ]]; then
     mountpoint -q "$DATA" ||
@@ -522,6 +585,15 @@ cmd_doctor() {
 
   ips=" $(vm_ips | tr "\n" " ") 127.0.0.1 "
   shopt -s nullglob
+  # Apps that need this VM's address in their .env (neko-brave's video): still right?
+  local key val
+  for f in "$APPS_DIR"/*/.env; do
+    name="$(basename "$(dirname "$f")")"; key="$(meta_get "$name" VM_IP_KEY)"
+    [[ -n "$key" ]] || continue
+    val="$(env_get "$f" "$key")"
+    if [[ "$ips" == *" $val "* ]]; then ok "$name: $key is this VM's address ($val)"
+    else warn "$name: $key is '$val', not this VM's address ($(vm_ip)). Fix: ops-app up $name"; fi
+  done
   for f in "$SITES"/*.caddy; do
     name="$(basename "$f" .caddy)"; host="$(host_of "$name")"; up="$(route_upstream "$f")"
     local got; got="$(getent ahostsv4 "$host" 2>/dev/null | awk 'NR==1 { print $1 }' || true)"

@@ -1,14 +1,14 @@
 # neko-brave settings, made by ops-app. Keep this file private (chmod 600).
 # Change a value, then: ops-app up {{NAME}}
 
-# The password to open https://{{HOST}} (any display name, this password).
-NEKO_USER_PASSWORD={{SECRET}}
-# The admin password: the same, plus taking control back from someone else.
-NEKO_ADMIN_PASSWORD={{SECRET}}
+# The password to open https://{{HOST}} (with any name). Empty = no password:
+# anyone on your network or tailnet can open it and use it.
+NEKO_PASSWORD={{SECRET}}
 
 # The screen size and frames per second. 1280x720@30 is easy on an N100;
 # 1920x1080@30 looks sharper but uses about twice the CPU.
 NEKO_SCREEN=1280x720@30
 
 # This VM's LAN address: the video goes to the TV from here (UDP port 52000).
+# Filled in by ops-app, and put right by 'ops-app up' if the VM's address changes.
 NEKO_LAN_IP={{VM_IP}}

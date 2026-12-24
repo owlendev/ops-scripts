@@ -94,10 +94,11 @@ func nextcloudApps() []string {
 
 var nextcloudImage = regexp.MustCompile(`(?m)^\s*image:\s*["']?(docker\.io/)?(library/)?nextcloud:`)
 
-// templates returns the ready-made app templates and their notes.
-func templates() (names []string, notes map[string]string) {
+// templates returns the ready-made app templates, their notes, and their question
+// (template.conf ASK="KEY|Question", answered through OPS_APP_ANSWER).
+func templates() (names []string, notes, asks map[string]string) {
 	dir := opsAppConf()["TEMPLATES_DIR"]
-	notes = map[string]string{}
+	notes, asks = map[string]string{}, map[string]string{}
 	entries, _ := os.ReadDir(dir)
 	for _, e := range entries {
 		if !e.IsDir() || e.Name() == "basic" {
@@ -109,11 +110,14 @@ func templates() (names []string, notes map[string]string) {
 				if v, ok := strings.CutPrefix(l, "NOTE="); ok {
 					notes[e.Name()] = strings.Trim(v, `"'`)
 				}
+				if v, ok := strings.CutPrefix(l, "ASK="); ok {
+					asks[e.Name()] = strings.Trim(v, `"'`)
+				}
 			}
 		}
 	}
 	sort.Strings(names)
-	return names, notes
+	return names, notes, asks
 }
 
 // routes returns every name Caddy answers for (apps and outside addresses).
@@ -426,20 +430,21 @@ func validPortOrEmpty(v string) error {
 // --- Add an app (template or image) ------------------------------------------------------
 
 func newAddApp() page {
-	names, notes := templates()
+	names, notes, asks := templates()
 	opts := []huh.Option[string]{huh.NewOption("Any Docker image (you give the image and its port)", "")}
 	for _, n := range names {
 		opts = append(opts, huh.NewOption(n, n))
 	}
-	return newChoice("Add which app?", opts, func(tpl string) tea.Cmd { return push(newAddForm(tpl, notes[tpl])) })
+	return newChoice("Add which app?", opts, func(tpl string) tea.Cmd { return push(newAddForm(tpl, notes[tpl], asks[tpl])) })
 }
 
-func newAddForm(tpl, note string) page {
+func newAddForm(tpl, note, ask string) page {
 	domain := opsAppConf()["APPS_DOMAIN"]
 	name, image, port, go_ := tpl, "", "", true
+	var answer, again string
 	about := "A ready-made app (template " + tpl + ")."
 	if note != "" {
-		about += "\nAfterwards: " + note
+		about += "\nAfterwards: " + strings.ReplaceAll(note, "_", `\_`) // _ would turn into italics
 	}
 	fields := []huh.Field{}
 	if tpl == "" {
@@ -459,6 +464,32 @@ func newAddForm(tpl, note string) page {
 			}),
 			huh.NewInput().Title("Port").Description("The port the app listens on inside its container (empty = 80)").Value(&port).Validate(validPortOrEmpty))
 	}
+	// The template's question; ops-app gets the answer through OPS_APP_ANSWER, not
+	// its command line, so a password doesn't show in the process list.
+	askKey, askQ, hasAsk := strings.Cut(ask, "|")
+	secret := strings.Contains(askKey, "PASSWORD")
+	if hasAsk {
+		in := huh.NewInput().Title(askQ).Description("Saved as " + askKey + " in the app's .env").Value(&answer).
+			Validate(func(v string) error {
+				if strings.Contains(v, "'") {
+					return fmt.Errorf("it can't contain ' (a single quote)")
+				}
+				return nil
+			})
+		if secret {
+			in = in.EchoMode(huh.EchoModePassword)
+		}
+		fields = append(fields, in)
+		if secret {
+			fields = append(fields, huh.NewInput().Title("Again, to be sure").EchoMode(huh.EchoModePassword).Value(&again).
+				Validate(func(v string) error {
+					if v != answer {
+						return fmt.Errorf("they don't match")
+					}
+					return nil
+				}))
+		}
+	}
 	fields = append(fields, huh.NewConfirm().Title("Add it now?").Affirmative("Add").Negative("Not now").Value(&go_))
 	return newFormPage(huh.NewForm(huh.NewGroup(fields...)), 110, help("enter", "next", "shift+tab", "back", "esc", "leave"), func() tea.Cmd {
 		if !go_ {
@@ -472,6 +503,11 @@ func newAddForm(tpl, note string) page {
 			if pt := strings.TrimSpace(port); pt != "" {
 				args = append(args, "--port", pt)
 			}
+		}
+		if hasAsk {
+			st := opsAppStep("", args...)
+			st.Env = append(st.Env, "OPS_APP_ANSWER="+answer)
+			return push(newRun("Add "+name, []step{st}, nil))
 		}
 		return run1("Add "+name, args...)
 	})
